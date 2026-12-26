@@ -62,7 +62,7 @@ export const CITY = { w: 4200, start: 1550 };
 // bx = building centre, x = its door, scale = screen pixels per art pixel
 export const SHOPS = [
   { id: 'smith', name: 'Blacksmith', bx: 480,  x: 604,  scale: 4.5, sprite: 'forge', inside: { sprite: 'smith_in', frames: 21, ms: 300, y: 0, wall: '#272736' },     talk: 300 },
-  { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 11,  sprite: 'tent',  banner: 'alchemist', talk: 270 },
+  { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 4,   sprite: 'wizard', inside: { sprite: 'wizard_in', frames: 33, ms: 300, y: 0, wall: '#43434f', ownDoor: true }, talk: 390 },
   { id: 'train', name: 'Training',   bx: 2020, x: 2081, scale: 5.5, sprite: 'house', inside: { sprite: 'gym_in', frames: 20, ms: 200, y: -20, wall: '#322947' },     talk: 420 },
   { id: 'body',  name: 'Body Shop',  bx: 2720, x: 2720, scale: 11,  sprite: 'dark',                       talk: 250 },
   { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
@@ -150,3 +150,5 @@ export function weightOf(l) {
 export const speedFactor = kg => Math.max(0.65, Math.min(1.08, 1 - (kg - WEIGHT.body) * 0.005));
 export const KICK = { time: 0.35, hitAt: 0.14, cooldown: 0.9, reach: 1.6, damage: 7 };
 export const GETUP = { minTime: 1, presses: 8, decay: 0.12 }; // knocked down: mash Space
+// Arena depth: W/S walk towards the back wall or the front. z is in pixels; attacks only land within "reach".
+export const LANE = { min: -30, max: 60, reach: 28, speed: 0.55 };

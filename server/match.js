@@ -79,7 +79,11 @@ export class Match {
     if (m.t === 'input') this.fight?.input(i, m);
     else if (m.t === 'swap') this.fight?.swap(i);
     else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i]) {
-      this.fight.f[i].inside = SHOPS.some(s => s.id === m.shop) ? m.shop : null;
+      const f = this.fight.f[i], shop = SHOPS.find(s => s.id === m.shop);
+      f.inside = shop ? m.shop : null;
+      // With lag you may have run a bit past the door when you pressed E: put you back at it, or buying would fail.
+      const at = f.root.getPosition();
+      if (shop && Math.abs(at.x * 50 - shop.x) < 350) this.fight.moveTo(f, { x: shop.x / 50, y: at.y });
       if (m.shop === 'cave') this.send(p, { t: 'cave', levels: p.cave ||= spawnCave() }); // one batch of ores per town visit
     }
     else if (m.t === 'mine' && this.phase === 'city' && !this.paused()) this.mine(p, i, m.level, m.id);
@@ -198,7 +202,7 @@ export class Match {
       else { const w = this.fight.winner(); if (w !== null) return this.end(w); }
     }
     const ev = this.fight.events.splice(0);
-    if (this.phase === 'arena' || this.tick % 2 === 0 || ev.length) this.all({ t: 'snap', f: this.fight.snapshot(), ev, db: this.fight.debrisList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50), Math.atan2(a.vy, a.vx), a.magic ? 1 : 0]) });
+    if (this.phase === 'arena' || this.tick % 2 === 0 || ev.length) this.all({ t: 'snap', f: this.fight.snapshot(), ev, db: this.fight.debrisList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50 + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : 0]) });
     if (this.tick % 30 === 0 || ev.some(e => e.s !== 'drink')) this.sync();
   }
 }

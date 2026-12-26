@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, weightOf, speedFactor, kindOf } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, weightOf, speedFactor, kindOf } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -19,12 +19,18 @@ export class Fight {
       g.createFixture({ shape: Edge(a, b), filterCategoryBits: GROUND, friction: 0 });
     this.f = loadouts.map((l, i) => this.makeFighter(l, i));
     this.world.on('begin-contact', c => this.contact(c));
+    this.world.on('pre-solve', c => { // fighters on different depth lines walk past each other
+      const a = c.getFixtureA().getUserData(), b = c.getFixtureB().getUserData();
+      if (a && b && a.f !== b.f && this.apart(a.f, b.f.z)) c.setEnabled(false);
+    });
   }
+
+  apart(f, z) { return Math.abs(f.z - z) > LANE.reach; }
 
   makeFighter(l, i) {
     const x = (this.combat ? (i ? WORLD.w - 260 : 260) : CITY.start + (i ? 90 : -90)) / S;
     const root = this.world.createDynamicBody({ position: Vec2(x, WORLD.ground / S - 1.2), fixedRotation: true, allowSleep: false });
-    const f = { i, l, root, active: 'armR', facing: i ? -1 : 1, stance: '', arms: {}, fix: [], keys: {}, fire: false, cast: 0, speedy: false, aim: { x: x * S + (i ? -100 : 100), y: 340 },
+    const f = { i, l, root, z: 0, active: 'armR', facing: i ? -1 : 1, stance: '', arms: {}, fix: [], keys: {}, fire: false, cast: 0, speedy: false, aim: { x: x * S + (i ? -100 : 100), y: 340 },
       grounded: false, anim: 0, down: null, shove: 0, kickAt: null, safeUntil: 0, jumpLock: false, bow: false, draw: 0, dead: false, rage: false,
       maxHp: RULES_HP(l), hp: RULES_HP(l),
       parts: Object.fromEntries(PARTS.map(p => [p, l.body[p] ? BODY[kindOf(p)][l.body[p]].hp + (p === 'torso' ? l.vigor : 0) : 0])) };
@@ -39,7 +45,7 @@ export class Fight {
   // (Re)build the body hit boxes whenever stance or limbs change.
   shape(f) {
     const n = this.legs(f);
-    const stance = f.down ? 'down' + f.down.dir : n === 0 ? 'crawl' : f.keys.s ? 'crouch' : 'stand';
+    const stance = f.down ? 'down' + f.down.dir : n === 0 ? 'crawl' : f.keys.c ? 'crouch' : 'stand';
     const key = stance + (f.parts.legL > 0) + (f.parts.legR > 0);
     if (key === f.stance) return;
     const height = { stand: 0.9, crouch: 0.68, crawl: 0.2, down1: 0.2, 'down-1': 0.2 };
@@ -52,8 +58,8 @@ export class Fight {
     const g = -(f.i + 1);
     const add = (hw, hh, cx, cy, part) => {
       const x = f.root.createFixture({ shape: Box(hw, hh, Vec2(cx, cy)), density: part ? 0.2 : 40, friction: 0,
-        filterGroupIndex: g, filterCategoryBits: part ? BODYPART : HULL, filterMaskBits: part ? (this.combat ? LIMB : 0) : this.combat ? GROUND | HULL : GROUND });
-      x.setUserData(part ? { f, part } : null); f.fix.push(x);
+        filterGroupIndex: g, filterCategoryBits: part ? BODYPART : HULL, filterMaskBits: part ? (this.combat ? LIMB : 0) : this.combat && !f.down ? GROUND | HULL : GROUND }); // nobody can be trodden into the floor
+      x.setUserData(part ? { f, part } : { f }); f.fix.push(x);
     };
     add(0.3, (f.h + 0.3) / 2, 0, (f.h - 0.3) / 2);
     if (f.down) { // lying on the back: head points the way you were thrown
@@ -106,7 +112,7 @@ export class Fight {
     const body = this.world.createDynamicBody({ position: at, angle: f.arms[part]?.body.getAngle() ?? Math.PI / 2, angularDamping: 0.4 });
     body.createFixture({ shape: Box(0.4, 0.11), density: 1, friction: 0.8, restitution: 0.2, filterMaskBits: GROUND });
     body.setLinearVelocity(Vec2((f.i ? 1 : -1) * 2.5, -5)); body.setAngularVelocity(left ? -7 : 7);
-    this.debris.push({ body, part, owner: f.i, kind: f.l.body[part], weapon });
+    this.debris.push({ body, z: f.z, part, owner: f.i, kind: f.l.body[part], weapon });
   }
 
   // Move a fighter together with the arms, or the joints would drag the body back.
@@ -140,7 +146,7 @@ export class Fight {
     if (!this.combat || f.l.arrows <= 0) return;
     f.l.arrows--;
     const p = f.root.getPosition(), a = f.aimAngle, v = 11 + 13 * charge;
-    this.arrows.push({ f, charge, x: p.x + Math.cos(a) * 0.6, y: p.y - 0.7 + Math.sin(a) * 0.6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 3 });
+    this.arrows.push({ f, z: f.z, charge, x: p.x + Math.cos(a) * 0.6, y: p.y - 0.7 + Math.sin(a) * 0.6, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 3 });
     this.events.push({ s: 'shoot', x: p.x * S, y: (p.y - 0.7) * S });
   }
 
@@ -174,7 +180,7 @@ export class Fight {
     const item = def.l.weapons[side], type = def.arms[side].w;
     item.dur -= dmg * (type === 'shield' ? 1 : 0.4);
     if (item.dur <= 0) { item.dur = 0; def.rebuild = side; }
-    this.events.push({ s: WEAPONS[type].material === 'wood' ? 'wood' : 'metal', x: x * S, y: y * S, d: 0 });
+    this.events.push({ s: WEAPONS[type].material === 'wood' ? 'wood' : 'metal', x: x * S, y: y * S + def.z, d: 0 });
   }
 
   strength(f, part) {
@@ -187,7 +193,7 @@ export class Fight {
   input(i, msg) {
     const f = this.f[i];
     f.fire = !!msg.fire;
-    if (msg.keys) for (const k of ['a', 'd', 's', 'w', 'run']) f.keys[k] = !!msg.keys[k];
+    if (msg.keys) for (const k of ['a', 'd', 's', 'w', 'c', 'up', 'run']) f.keys[k] = !!msg.keys[k];
     if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) f.aim = { x: clamp(msg.x, -500, CITY.w + 500), y: clamp(msg.y, -500, 1000) };
   }
   swap(i) { const f = this.f[i]; if (f.bow) return; const o = f.active === 'armL' ? 'armR' : 'armL'; if (f.arms[o]) f.active = o; }
@@ -209,7 +215,7 @@ export class Fight {
     f.kicked = true;
     const def = this.f[1 - f.i], a = f.root.getPosition(), b = def.root.getPosition();
     const ahead = (b.x - a.x) * f.facing;
-    if (def.dead || ahead < 0 || ahead > KICK.reach || Math.abs((b.y + def.h) - (a.y + f.h)) > 0.7) return; // missed, or jumped over
+    if (def.dead || ahead < 0 || ahead > KICK.reach || this.apart(def, f.z) || Math.abs((b.y + def.h) - (a.y + f.h)) > 0.7) return; // missed, or jumped over
     const near = f.facing > 0 ? ['legL', 'legR'] : ['legR', 'legL'];
     const part = def.down ? 'torso' : near.find(p => def.parts[p] > 0) || 'torso';
     const legStr = Math.max(this.strength(f, 'legL'), this.strength(f, 'legR'));
@@ -236,7 +242,7 @@ export class Fight {
     def.shove = Math.max(def.shove, 0.12 + Math.min(0.25, v * 0.03));
     if (thrown) {
       def.down = { dir, t: 0, up: 0, last: -1, air: 0.1 }; def.draw = 0; def.kickAt = null;
-      this.events.push({ s: 'fall', x: def.root.getPosition().x * S, y: def.root.getPosition().y * S });
+      this.events.push({ s: 'fall', x: def.root.getPosition().x * S, y: def.root.getPosition().y * S + def.z });
     }
   }
 
@@ -267,12 +273,13 @@ export class Fight {
     if (n === 2) speed = (k.run ? 6.5 : 3.8) * (0.5 + legStr / 20);
     else if (n === 1) speed = 2.0 * (0.5 + legStr / 20);
     else speed = armStr >= 7 ? 1.1 * armStr / 10 : 0; // walk on hands
-    if (k.s && n) speed *= 0.45;
+    if (k.c && n) speed *= 0.45;
     if (f.speedy) speed *= 1.3;
     const heavy = speedFactor(weightOf(f.l));
     speed *= heavy;
     if (!this.combat) speed *= 1.8; // the town is big, so you hurry
     if (n === 1 && f.grounded && dir) speed *= 0.4 + Math.abs(Math.sin(this.time * 7)); // hopping balance
+    if (this.combat && !f.dead && !f.down) f.z = clamp(f.z + ((k.s ? 1 : 0) - (k.up ? 1 : 0)) * speed * LANE.speed * S * DT, LANE.min, LANE.max);
     // while shoved you barely control your feet; in the air after a throw you don't at all
     const grip = f.down ? (f.grounded ? 0.25 : 0) : f.shove > 0 ? 0.12 : 0.8;
     f.shove = Math.max(0, f.shove - DT);
@@ -285,10 +292,10 @@ export class Fight {
     if (dir && f.grounded) f.anim += Math.abs(vx) * DT * 3.2;
 
     const p = f.root.getPosition(), sh = this.shoulder(f.active);
-    const dx = f.aim.x / S - (p.x + sh.x), dy = f.aim.y / S - (p.y + sh.y);
+    const aimY = (f.aim.y - f.z) / S, dx = f.aim.x / S - (p.x + sh.x), dy = aimY - (p.y + sh.y);
     if (Math.abs(f.aim.x / S - p.x) > 0.3) f.facing = f.aim.x / S > p.x ? 1 : -1;
     if (f.bow) {
-      f.aimAngle = Math.atan2(f.aim.y / S - (p.y - 0.7), dx + sh.x);
+      f.aimAngle = Math.atan2(aimY - (p.y - 0.7), dx + sh.x);
       if (f.fire && !f.dead && !f.down) f.draw = Math.min(BOW.drawTime, f.draw + DT);
       else { if (f.draw > 0.2) this.shoot(f, f.draw / BOW.drawTime); f.draw = 0; }
     }
@@ -297,9 +304,9 @@ export class Fight {
     const held = f.arms[f.active], magic = held && WEAPONS[held.w].magic;
     if (magic && f.fire && !f.bow && !f.dead && !f.down && f.cast === 0 && this.combat && f.l.mana > 0) {
       f.l.mana--; f.cast = 0.7;
-      const from = f.root.getWorldPoint(this.shoulder(f.active)), a = Math.atan2(f.aim.y / S - from.y, f.aim.x / S - from.x);
+      const from = f.root.getWorldPoint(this.shoulder(f.active)), a = Math.atan2(aimY - from.y, f.aim.x / S - from.x);
       const boost = f.l.armor.helmet?.dur > 0 ? ARMOR[f.l.armor.helmet.type].magicBoost || 1 : 1;
-      this.arrows.push({ f, magic: magic * boost, charge: 0.5, x: from.x + Math.cos(a) * 1.2, y: from.y + Math.sin(a) * 1.2, vx: Math.cos(a) * 12, vy: Math.sin(a) * 12, life: 2 });
+      this.arrows.push({ f, z: f.z, magic: magic * boost, charge: 0.5, x: from.x + Math.cos(a) * 1.2, y: from.y + Math.sin(a) * 1.2, vx: Math.cos(a) * 12, vy: Math.sin(a) * 12, life: 2 });
       f.l.weapons[f.active].dur -= 1; if (f.l.weapons[f.active].dur <= 0) f.rebuild = f.active;
       this.events.push({ s: 'cast', x: from.x * S, y: from.y * S });
     }
@@ -318,7 +325,7 @@ export class Fight {
   contact(c) {
     if (!this.combat) return;
     const A = c.getFixtureA(), B = c.getFixtureB(), a = A.getUserData(), b = B.getUserData();
-    if (!a || !b || a.f === b.f) return;
+    if (!a || !b || a.f === b.f || this.apart(a.f, b.f.z)) return;
     const m = c.getWorldManifold(null);
     if (!m || !m.points.length) return;
     const p = m.points[0];
@@ -366,9 +373,9 @@ export class Fight {
     if (dmg < 1) return;
     def.parts[part] = Math.max(0, def.parts[part] - dmg);
     def.hp = Math.max(0, def.hp - dmg * (part === 'head' ? 1.4 : part === 'torso' ? 1 : 0.7));
-    this.events.push({ s: sound, x: x * S, y: y * S, d: dmg, blood: bleeds });
+    this.events.push({ s: sound, x: x * S, y: y * S + def.z, z: def.z, d: dmg, blood: bleeds });
     if (def.parts[part] === 0) {
-      this.events.push({ s: 'lost', x: x * S, y: y * S, part, who: def.i });
+      this.events.push({ s: 'lost', x: x * S, y: y * S + def.z, z: def.z, part, who: def.i });
       if (part.startsWith('arm') || part.startsWith('leg')) {
         const item = part.startsWith('arm') && def.arms[part] && def.arms[part].w !== 'fist' ? def.arms[part].w : null;
         this.sever(def, part, item);
@@ -391,6 +398,10 @@ export class Fight {
     }
     this.world.step(DT, 8, 3);
     for (const h of this.hits.splice(0)) this.resolve(h);
+    for (const f of this.f) { // safety net: whatever happens, nobody ends up under the floor
+      const p = f.root.getPosition(), floor = WORLD.ground / S - f.h;
+      if (p.y > floor + 0.04) { this.moveTo(f, Vec2(p.x, floor)); const v = f.root.getLinearVelocity(); f.root.setLinearVelocity(Vec2(v.x, Math.min(0, v.y))); }
+    }
     this.flyArrows();
   }
 
@@ -404,14 +415,14 @@ export class Fight {
   }
 
   debrisList() {
-    return this.debris.map(d => ({ x: Math.round(d.body.getPosition().x * S), y: Math.round(d.body.getPosition().y * S), a: Math.round(d.body.getAngle() * 100) / 100,
+    return this.debris.map(d => ({ x: Math.round(d.body.getPosition().x * S), y: Math.round(d.body.getPosition().y * S + d.z), a: Math.round(d.body.getAngle() * 100) / 100,
       part: d.part, kind: d.kind, owner: d.owner, weapon: d.weapon }));
   }
 
   snapshot() {
     const r = n => Math.round(n * 100) / 100;
     return this.f.map(f => ({
-      x: r(f.root.getPosition().x * S), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
+      x: r(f.root.getPosition().x * S), z: Math.round(f.z), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
       g: f.grounded, inside: f.inside || null, cast: f.cast > 0.45, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
       down: f.down ? f.down.dir : 0, up: f.down ? r(f.down.up) : 0,
       kick: f.kickAt !== null && this.time - f.kickAt < KICK.time ? r((this.time - f.kickAt) / KICK.time) : 0,

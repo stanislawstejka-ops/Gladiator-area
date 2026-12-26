@@ -24,9 +24,7 @@ for name, box in dict(head=(196,164,268,232), torso=(188,238,276,352), hips=(188
     torso_muscle=(46,70,178,154), torso_abs=(286,62,386,122),
     chest1=(54,166,170,242), abs1=(286,142,386,202)).items():
     save(body.crop(box), name)
-for name, n in dict(house='22317', forge='22318', dark='22319', tent='22320').items():
-    save(clear_white(load(n)), name)
-for name, n in dict(alchemist='22321').items():
+for name, n in dict(house='22317', forge='22318', dark='22319').items():
     save(clear_white(load(n)), name)
 
 def no_white(im):
@@ -121,9 +119,15 @@ for set_name, sheet_name, boxes in (
 
 # ---- animated rooms: one sprite for every GIF frame (art is drawn 8x) ----
 from PIL import ImageSequence
-for name, file, top in (('smith_in', 'smith_inside', 200), ('gym_in', 'gym_inside', 176)):
+for name, file, top in (('smith_in', 'smith_inside', 200), ('gym_in', 'gym_inside', 176), ('wizard_in', 'wizard_inside', 184)):
     for i, frame in enumerate(ImageSequence.Iterator(Image.open(f'{src}/{file}.gif'))):
         frame.convert('RGBA').crop((0, top, 1024, top + 648)).resize((128, 81), Image.NEAREST).save(f'{out}/{name}{i}.png')
+# ---- wizard house and the E button (both drawn 8x) ----
+save(load('wizard_house'), 'wizard')
+for i, frame in enumerate(ImageSequence.Iterator(Image.open(f'{src}/button_e.gif'))):
+    frame.convert('RGBA').resize((128, 128), Image.NEAREST).save(f'{out}/button_e{i}.png')
+for unused in ('tent', 'alchemist'):
+    if os.path.exists(f'{out}/{unused}.png'): os.remove(f'{out}/{unused}.png')
 # ---- townsfolk who walk around the town ----
 folk = load('townsfolk').resize((128, 128), Image.NEAREST)
 knight = folk.crop((22, 62, 46, 115))

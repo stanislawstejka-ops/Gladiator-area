@@ -38,6 +38,7 @@ button.img{background:none;border:0;padding:0;margin:0;width:62%}#shop button.im
 #shop.side,#shop{left:50%;right:auto;transform:translate(-50%,-50%)}
 #shop.smith{width:min(62%,500px)}
 #shop:not(.smith){width:min(70%,480px);font-size:13px}
+.why{color:#ff9a8a}
 button.go{background:#3ca370;color:#fff;min-width:54px}
 button.ex,#rep{position:relative;display:block;overflow:hidden;background:#272736;color:#f4e3c1;user-select:none;touch-action:manipulation}
 button.ex{width:100%;text-align:left;margin:4px 0;padding:3px 8px}

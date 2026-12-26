@@ -1,7 +1,7 @@
 // Weight, pushing, kicks and getting back up.
 import assert from 'node:assert';
 import { Fight } from '../server/world.js';
-import { PARTS, untrained, weightOf, speedFactor } from '../shared/data.js';
+import { PARTS, untrained, weightOf, speedFactor, LANE, WORLD } from '../shared/data.js';
 
 const load = () => ({ vigor: 0, train: untrained(), body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {}, potions: {}, ores: {}, bow: false, arrows: 0, mana: 0 });
 const heavy = () => { const l = load(); for (const [slot, type] of [['chest', 'diamond_chest'], ['greaves', 'diamond_greaves'], ['boots', 'diamond_boots'], ['helmet', 'helm_horned']]) l.armor[slot] = { type, dur: 999, parts: [] }; return l; };
@@ -52,4 +52,26 @@ assert.ok(Math.abs(q.root.getPosition().y - floor) < 0.3, 'standing again');
 
 f = duel(heavy(), load()); f.push(f.f[0], f.f[1], { weapon: 'hammer' });
 assert.ok(f.f[1].down, 'a heavy hammer hit knocks a light player down');
+// depth: W/S move along the floor, never outside it, and attacks miss someone on another line
+f = duel(load(), load());
+f.input(1, { keys: { up: true }, x: 0, y: 300 }); for (let i = 0; i < 120; i++) f.step();
+assert.equal(f.f[1].z, LANE.min, 'stops at the back of the arena');
+f.moveTo(f.f[1], { x: f.f[0].root.getPosition().x + 1.1, y: f.f[1].root.getPosition().y });
+f.input(1, { keys: {}, x: 0, y: 300 }); const full = f.f[1].hp;
+f.kick(0); for (let i = 0; i < 20; i++) f.step();
+assert.equal(f.f[1].hp, full, 'kick misses another depth line');
+f.input(1, { keys: { s: true }, x: 0, y: 300 }); for (let i = 0; i < 200; i++) f.step();
+assert.equal(f.f[1].z, LANE.max, 'stops at the front');
+
+// a standing player can not tread a knocked down one into the floor
+f = duel(heavy(), load());
+f.push(f.f[0], f.f[1], { kick: true });
+const gy = WORLD.ground / 50;
+for (let i = 0; i < 600; i++) {
+  const d = f.f[1].root.getPosition(), a = f.f[0].root.getPosition();
+  if (i % 40 === 0) { f.f[0].root.setPosition({ x: d.x + 0.05, y: a.y - 1.5 }); f.f[0].root.setLinearVelocity({ x: 0, y: 14 }); }
+  if (i % 7 === 0) f.push(f.f[0], f.f[1], { weapon: 'hammer' });
+  f.step();
+  assert.ok(f.f[1].root.getPosition().y + f.f[1].h <= gy + 0.06, `stays above the floor (tick ${i})`);
+}
 console.log('WEIGHT CHECKS PASSED');

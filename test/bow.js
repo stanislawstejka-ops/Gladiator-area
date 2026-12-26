@@ -12,6 +12,6 @@ fight.input(0, { ...aim, fire: false }); run(60);
 assert.equal(fight.f[0].l.arrows, 2);
 assert.ok(fight.f[1].hp < fight.f[1].maxHp, 'arrow hit');
 console.log('arrow damage', fight.f[1].maxHp - fight.f[1].hp);
-fight.input(1, { keys: { s: true } }); run(60);
+fight.input(1, { keys: { c: true } }); run(60);
 assert.equal(Math.round(fight.f[1].h * 50), 34);
 console.log('BOW CHECKS PASSED');

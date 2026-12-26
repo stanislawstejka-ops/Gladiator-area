@@ -1,4 +1,4 @@
-import { WORLD, CITY, SHOPS, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, kindOf } from '/shared/data.js';
+import { WORLD, CITY, SHOPS, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, kindOf } from '/shared/data.js';
 
 import { loadSprites, url } from './sprites.js';
 import { drawTown, townsfolk } from './town.js';
@@ -13,9 +13,12 @@ function upscale(source, n = 6) {
 export const load = async () => {
   for (const [name, sprite] of Object.entries(await loadSprites())) img[name] = upscale(sprite);
   img.ui_coin_big = img.ui_coin;
-  sign.src = url('ui_interact');
 };
-export const sign = new Image();
+// your E button: frame 0 = waiting, frame 1 = pressed
+export function drawButton(ctx, x, y, pressed, size = 64) {
+  ctx.drawImage(img['button_e' + (pressed ? 1 : 0)], x - size / 2, y - size / 2, size, size);
+  return { x, y, r: size / 2 };
+}
 const tints = new Map();
 function tinted(name, color, strength = 0.7) {
   if (!color) return img[name];
@@ -153,6 +156,7 @@ export function drawFighter(ctx, s, l, idx, me) {
   const color = idx ? '#4b5bab' : '#b9413f';
   const worn = key => l.armor[key]?.dur > 0 ? l.armor[key].type : null;
   const set = key => worn(key)?.split('_')[0];
+  if (s.z) s = { ...s, y: s.y + s.z }; // further down the screen = closer to you
   ctx.imageSmoothingEnabled = true;
   const bodySprite = (part, fallback) => { const d = BODY[kindOf(part)][l.body[part] || 'flesh']; return tinted(d.sprite || fallback, d.tint); };
   ctx.save();
@@ -247,7 +251,7 @@ export function drawFighter(ctx, s, l, idx, me) {
   }
   ctx.restore();
   ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#15151f';
-  if (s.lean !== undefined) return;
+  if (s.lean !== undefined || s.noLabel) return;
   if (s.down && !s.dead) { // get-up bar
     ctx.fillStyle = '#15151f'; ctx.fillRect(s.x - 42, s.y - 62, 84, 12); ctx.fillStyle = '#ffe03a'; ctx.fillRect(s.x - 40, s.y - 60, 80 * s.up, 8);
     if (me) { ctx.font = 'bold 16px monospace'; ctx.fillStyle = Math.floor(performance.now() / 150) % 2 ? '#ffe03a' : '#f4e3c1'; ctx.fillText('MASH SPACE!', s.x, s.y - 68); ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#15151f'; }
@@ -263,10 +267,11 @@ function layer(paint, blur) {
   const out = document.createElement('canvas'); out.width = WORLD.w; out.height = WORLD.h;
   const x = out.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(small, 0, 0, out.width, out.height); return out;
 }
-function floor(x, a, b) {
-  x.fillStyle = a; x.fillRect(0, WORLD.ground - 8, WORLD.w, WORLD.h);
+function floor(x, a, b, top = WORLD.ground - 8) {
+  x.fillStyle = a; x.fillRect(0, top, WORLD.w, WORLD.h);
   x.fillStyle = b;
-  for (let i = 0; i < 500; i++) x.fillRect((i * 193) % WORLD.w, WORLD.ground - 6 + (i * 71) % 76, 8, 4);
+  const deep = WORLD.h - top - 4;
+  for (let i = 0; i < 700; i++) x.fillRect((i * 193) % WORLD.w, top + 2 + (i * 71) % deep, 8, 4);
 }
 const colosseum = () => layer(x => {
   x.fillStyle = '#8fc4e8'; x.fillRect(0, 0, WORLD.w, WORLD.h);
@@ -315,7 +320,7 @@ function hills(ctx, cam, depth, height, amp, len, seed, color, edge, trees) {
 const drawFolk = (ctx, cam) => townsfolk(ctx, cam, img);
 export function drawScene(ctx, phase, cam = 0) {
   if (phase !== 'city') {
-    if (!arenaBg) { const bg = colosseum(); arenaBg = layer(x => { x.drawImage(bg, 0, 0); floor(x, '#e8b66d', '#c98f55'); }); }
+    if (!arenaBg) { const bg = colosseum(); arenaBg = layer(x => { x.drawImage(bg, 0, 0); floor(x, '#e8b66d', '#c98f55', WORLD.ground + LANE.min - 16); }); }
     ctx.drawImage(arenaBg, 0, 0); return;
   }
   drawTown(ctx, cam);
@@ -418,19 +423,21 @@ function drawSellRoom(ctx) {
   ctx.fillStyle = '#8a5a3a'; for (const y of [190, 290]) ctx.fillRect(470, y, 330, 12);
   ['ore_blue', 'ore_red', 'ore_green'].forEach((n, i) => sprAt(ctx, n, 525 + i * 110, 190, 2.4));
   ['ore_yellow', 'ore_pink'].forEach((n, i) => sprAt(ctx, n, 580 + i * 110, 290, 2.4));
-  ctx.fillStyle = '#8a5a3a'; ctx.fillRect(130, 380, 250, 100); ctx.fillStyle = '#b96154'; ctx.fillRect(120, 368, 270, 16);
-  sprAt(ctx, 'ui_coin_big', 210, 368, 4); sprAt(ctx, 'ui_coin_big', 248, 368, 4);
+  ctx.fillStyle = '#8a5a3a'; ctx.fillRect(100, 320, 320, 160); ctx.fillStyle = '#b96154'; ctx.fillRect(88, 304, 344, 20);
+  sprAt(ctx, 'ui_coin_big', 160, 304, 4); sprAt(ctx, 'ui_coin_big', 198, 304, 4);
 }
 export function drawInterior(ctx, shop) {
-  const exit = () => { ctx.fillStyle = '#15151f'; ctx.fillRect(868, 300, 80, 180); ctx.fillStyle = '#8a5a3a'; ctx.fillRect(874, 306, 68, 174); ctx.fillStyle = '#f2c14e'; ctx.fillRect(882, 392, 8, 8); ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center'; ctx.fillText('EXIT', 908, 292); };
+  const exit = () => { // a door as tall as a grown gladiator
+    if (!shop.inside?.ownDoor) { ctx.fillStyle = '#15151f'; ctx.fillRect(846, 112, 106, 368); ctx.fillStyle = '#8a5a3a'; ctx.fillRect(853, 119, 92, 361); ctx.fillStyle = '#f2c14e'; ctx.fillRect(864, 310, 10, 10); }
+    ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center'; ctx.fillText('EXIT', shop.inside?.ownDoor ? 918 : 899, shop.inside?.ownDoor ? 62 : 103);
+  };
   ctx.imageSmoothingEnabled = true;
   if (shop.id === 'sell') { drawSellRoom(ctx); return exit(); }
   if (shop.inside) { // your animated room
     const r = shop.inside, s = img[r.sprite + Math.floor(performance.now() / r.ms) % r.frames];
     ctx.fillStyle = r.wall; ctx.fillRect(0, 0, WORLD.w, WORLD.h);
     ctx.imageSmoothingEnabled = false; ctx.drawImage(s, 0, r.y, WORLD.w, WORLD.w * s.height / s.width); ctx.imageSmoothingEnabled = true;
-  } else if (shop.banner) { const s = img[shop.banner]; const h = s.height / s.width * WORLD.w; ctx.drawImage(s, 0, WORLD.h - h, WORLD.w, h); if (h < WORLD.h) { ctx.fillStyle = '#272736'; ctx.fillRect(0, 0, WORLD.w, WORLD.h - h + 1); } }
-  else { ctx.fillStyle = '#272736'; ctx.fillRect(0, 0, WORLD.w, WORLD.h); ctx.fillStyle = '#43434f'; ctx.fillRect(0, 440, WORLD.w, 100); const s = img.dark; ctx.drawImage(s, 40, 80, 250, 238); }
+  } else { ctx.fillStyle = '#272736'; ctx.fillRect(0, 0, WORLD.w, WORLD.h); ctx.fillStyle = '#43434f'; ctx.fillRect(0, 440, WORLD.w, 100); const s = img.dark; ctx.drawImage(s, 40, 80, 250, 238); }
   exit();
 }
 
@@ -439,7 +446,7 @@ export function drawExercise(ctx, kind, p, l, me, x, y) {
   const k = Math.sin(Math.PI * p); // out and back again
   const base = { ...me, x: 0, y: -45, h: 45, f: 1, g: true, vx: 0, an: 0, dead: false, bow: false, s: 0, frame: 0, lean: 0, act: null };
   const arms = angle => Object.fromEntries(Object.keys(me.arms).map(a => [a, [typeof angle === 'function' ? angle(a) : angle, 'fist']]));
-  ctx.save(); ctx.translate(x, y); ctx.scale(2, 2);
+  ctx.save(); ctx.translate(x, y); ctx.scale(2.8, 2.8);
   if (kind === 'abs') { // lying on the floor, sit up
     drawFighter(ctx, { ...base, y: -10, frame: 2, legRot: -1.25, lean: -1.5 + k * 1.3, arms: arms(-1.1 + k) }, l, 0, true);
   } else if (kind === 'chest') { // push-up: the whole body tips around the toes

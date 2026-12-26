@@ -1,5 +1,5 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, CAVE, CAVE_LEVELS } from '/shared/data.js';
-import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, sign, art } from './render.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, CAVE, CAVE_LEVELS } from '/shared/data.js';
+import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art } from './render.js';
 import { url } from './sprites.js';
 import { play, unlock } from './audio.js';
 
@@ -25,7 +25,7 @@ function connect(join) {
     else if (m.t === 'cave') cave = m.levels;
     else if (m.t === 'snap') {
       snaps.push({ at: performance.now(), f: m.f, ar: m.ar, db: m.db }); if (snaps.length > 20) snaps.shift();
-      for (const e of m.ev) { play(e.s); fx.push({ ...e, at: performance.now() }); if (e.blood) bleed(e.x, e.y, 4 + e.d / 2); if (e.s === 'lost') bleed(e.x, e.y, 40); }
+      for (const e of m.ev) { play(e.s); fx.push({ ...e, at: performance.now() }); if (e.blood) bleed(e.x, e.y, 4 + e.d / 2, 4, e.z); if (e.s === 'lost') bleed(e.x, e.y, 40, 4, e.z); }
     }
   };
   ws.onclose = () => { if (code) retry = setTimeout(() => connect(code), 1000); };
@@ -36,7 +36,7 @@ const invited = new URLSearchParams(location.search).get('room');
 if (invited) { $('code').value = invited; if (sessionStorage.getItem('token-' + invited)) connect(invited); }
 
 // ---- input ----
-const MAP = { KeyA: 'a', KeyD: 'd', KeyS: 's', KeyW: 'up', Space: 'w', ShiftLeft: 'run', ShiftRight: 'run' };
+const MAP = { KeyA: 'a', KeyD: 'd', KeyS: 's', KeyW: 'up', KeyC: 'c', Space: 'w', ShiftLeft: 'run', ShiftRight: 'run' };
 const sendInput = () => send({ t: 'input', keys, fire, x: mouse.x + (state?.phase === 'city' ? cam : 0), y: mouse.y });
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
@@ -49,16 +49,22 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyQ') send({ t: 'drink' });
   if (e.code === 'Space' && training) { e.preventDefault(); doRep(); }
   else if (e.code === 'Space' && inCave()) { e.preventDefault(); mineSwing(false); }
-  if (e.code === 'KeyE') {
-    if (training) stopTraining();
-    else if (!door) enter(nearShop());
-    else if (door.shop.id === 'cave') { if (caveLevel === 0 && !climb && room.x < 150) leave(); }
-    else if (shop) { shop = null; ui(); }
-    else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
-    else if (room.x > EXIT) leave();
-  }
+  if (e.code === 'KeyE') interact();
   if (e.code === 'Escape' && door) { if (training) stopTraining(); else if (shop) { shop = null; ui(); } else leave(); }
 });
+// E, or a click on the E button
+let pressed = -1e9, prompt = null;
+function interact() {
+  pressed = performance.now();
+  if (training) stopTraining();
+  else if (!door) enter(nearShop());
+  else if (door.shop.id === 'cave') { if (caveLevel === 0 && !climb && room.x < 150) leave(); }
+  else if (shop) { shop = null; ui(); }
+  else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
+  else if (room.x > EXIT) leave();
+}
+const isDown = () => performance.now() - pressed < 220;
+function button(x, y, size) { prompt = drawButton(ctx, x, y, isDown(), size); }
 addEventListener('keyup', e => { if (MAP[e.code]) { keys[MAP[e.code]] = false; if (!door) sendInput(); } });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; fire = false; sendInput(); });
 function point(e) { const r = canvas.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * WORLD.w / r.width; mouse.y = (e.clientY - r.top) * WORLD.h / r.height; }
@@ -66,7 +72,7 @@ let lastSent = 0;
 addEventListener('mousemove', e => { point(e); const now = performance.now(); if (!door && now - lastSent > 15 && (state?.phase === 'city' || state?.phase === 'arena')) { lastSent = now; sendInput(); } });
 addEventListener('contextmenu', e => { if (e.target === canvas) e.preventDefault(); }); // right button kicks
 addEventListener('mousedown', e => { if (e.button === 2 && e.target === canvas && state?.phase === 'arena') { e.preventDefault(); send({ t: 'kick' }); } });
-addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (training) doRep(); else if (inCave()) mineSwing(true); else if (!door) { fire = true; sendInput(); } });
+addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r) return interact(); if (training) doRep(); else if (inCave()) mineSwing(true); else if (!door) { fire = true; sendInput(); } });
 addEventListener('pointerup', () => { if (fire) { fire = false; sendInput(); } });
 setInterval(() => !door && (state?.phase === 'city' || state?.phase === 'arena') && sendInput(), 33);
 
@@ -171,27 +177,27 @@ function caveFrame(t, me, dir, dt) {
     ctx.drawImage(icon, x, 36, icon.width / icon.u, icon.height / icon.u); ctx.textAlign = 'left'; ctx.fillStyle = '#f4e3c1'; ctx.fillText('x' + l.ores[k], x + 30, 58);
   });
   if (rock) { ctx.textAlign = 'center'; ctx.fillStyle = '#ffe03a'; ctx.fillText(ORES[rock.kind].name, rock.x, oreY(rock) - camY - 28); }
-  if (caveLevel === 0 && !climb && room.x < 150) ctx.drawImage(sign, 12, CAVE.top - 215 - camY, 160, 36);
+  if (caveLevel === 0 && !climb && room.x < 150) button(60, CAVE.top - 175 - camY);
 }
 
 // ---- blood ----
 let drops = [];
 const stains = document.createElement('canvas'); stains.width = WORLD.w; stains.height = WORLD.h;
-function bleed(x, y, n, spread = 4) {
-  for (let i = 0; i < n; i++) drops.push({ x, y, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * spread, size: 2 + (Math.random() * 3 | 0), img: Math.random() < 0.15 ? 'blood1' : null });
+function bleed(x, y, n, spread = 4, z = 0) {
+  for (let i = 0; i < n; i++) drops.push({ x, y, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * spread, size: 2 + (Math.random() * 3 | 0), floor: WORLD.ground + z, img: Math.random() < 0.15 ? 'blood1' : null });
 }
 function blood(f, db) {
   // stumps and severed limbs keep bleeding
   if (state.phase === 'arena' || state.phase === 'result') {
     for (const s of f) for (const part of ['armL', 'armR', 'legL', 'legR'])
-      if (!(s.parts[part] > 0) && Math.random() < 0.3) bleed(s.x + (part.endsWith('L') ? -18 : 18), s.y + (part.startsWith('arm') ? -34 : 4), 1, 2.5);
-    for (const d of db) if (Math.random() < 0.08) bleed(d.x, d.y, 1, 1);
+      if (!(s.parts[part] > 0) && Math.random() < 0.3) bleed(s.x + (part.endsWith('L') ? -18 : 18), s.y + s.z + (part.startsWith('arm') ? -34 : 4), 1, 2.5, s.z);
+    for (const d of db) if (Math.random() < 0.08) bleed(d.x, d.y, 1, 1, Math.max(0, d.y - WORLD.ground));
   }
   ctx.drawImage(stains, 0, 0);
   const paint = stains.getContext('2d'); paint.fillStyle = '#9c2f45';
   drops = drops.filter(p => {
     p.vy += 0.25; p.x += p.vx; p.y += p.vy;
-    if (p.y >= WORLD.ground + (p.size * 3) % 8 - 4) { paint.fillRect(p.x - p.size, p.y - 1, p.size * 3, 3); return false; }
+    if (p.y >= p.floor + (p.size * 3) % 8 - 4) { paint.fillRect(p.x - p.size, p.y - 1, p.size * 3, 3); return false; }
     if (p.img) ctx.drawImage(art(p.img), p.x, p.y, 8, 12); else { ctx.fillStyle = '#c53a4c'; ctx.fillRect(p.x, p.y, p.size, p.size); }
     return true;
   });
@@ -216,13 +222,19 @@ function owned(it, l) {
   if (it.armor) return l.armor[ARMOR_KEY(it.id, hand)]?.type === it.id;
   return l.weapons['arm' + hand]?.type === it.id;
 }
+function whyNot(it, l) {
+  if (it.id === 'bow' && l.bow) return 'you have it';
+  if (WEAPONS[it.id] && !l.body['arm' + hand]) return `no ${hand === 'L' ? 'left' : 'right'} arm`;
+  if ((it.ore || 0) > l.ores.blue) return 'need blue ore';
+  return l.money < it.price ? `need ${it.price - l.money} more gold` : '';
+}
 function itemShop(s, l) {
   const tabs = Object.keys(STOCK[s.id]), all = STOCK[s.id][tabs[tab]].map(ware), pages = Math.ceil(all.length / 3);
   return `<div class="nav">${tabs.map((t, i) => `<button data-tab="${i}" ${i === tab ? 'class="on"' : ''}>${t}</button>`).join('')}${coin(l.money)}</div>
     <div class="magma">` + all.slice(page * 3, page * 3 + 3).map((it, n) => `<div class="slot s${n}">` +
       (it.icon ? `<img class="icon" src="${url(it.icon)}" alt="">` : `<b>${it.name}</b>`) + `</div>
       <div class="card s${n}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
-      <button class="img" data-id="${it.id}" data-side="arm${hand}" ${l.money < it.price || (it.ore || 0) > l.ores.blue || (it.id === 'bow' && l.bow) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>
+      <button class="img" data-id="${it.id}" data-side="arm${hand}" ${whyNot(it, l) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>${whyNot(it, l) ? `<small class="why">${whyNot(it, l)}</small>` : ''}
       ${!it.nosell && owned(it, l) ? `<button class="img" data-sell="${it.id}" data-side="arm${hand}"><img src="${url('ui_sell')}" alt="Sell"></button>` : ''}</div>`).join('') +
     `</div><div class="nav"><button data-page="${(page + pages - 1) % pages}">&lt;</button><button data-hand>Hand: ${hand === 'L' ? 'Left' : 'Right'}</button><small>${page + 1}/${pages}</small><button data-close>Close (E)</button><button data-page="${(page + 1) % pages}">&gt;</button></div>`;
 }
@@ -312,7 +324,7 @@ function sample() {
   return b.f.map((n, j) => {
     const o = a.f[j];
     const arms = Object.fromEntries(Object.entries(n.arms).map(([s, [ang, w]]) => [s, [o.arms[s] ? lerp(o.arms[s][0], ang, k) : ang, w]]));
-    return { ...n, x: lerp(o.x, n.x, k), y: lerp(o.y, n.y, k), an: lerp(o.an, n.an, k), arms };
+    return { ...n, x: lerp(o.x, n.x, k), z: lerp(o.z, n.z, k), y: lerp(o.y, n.y, k), an: lerp(o.an, n.an, k), arms };
   });
 }
 // Your own arm follows the mouse immediately; the server still decides what it hits.
@@ -324,7 +336,7 @@ function predictArm(s, t) {
   const l = state.players[you], def = WEAPONS[server[1]] || WEAPONS.fist, kind = l.body[side] || 'flesh';
   const strength = BODY.arm[kind].str + (l.train[side] + l.train.chest / 2) * 2;
   const max = def.speed * (def.strength ? Math.min(1, strength / def.strength) : 1);
-  const target = Math.atan2(mouse.y - (s.y - 35), mouse.x + (state.phase === 'city' ? cam : 0) - (s.x + (side === 'armL' ? -18 : 18)));
+  const target = Math.atan2(mouse.y - (s.y + s.z - 35), mouse.x + (state.phase === 'city' ? cam : 0) - (s.x + (side === 'armL' ? -18 : 18)));
   if (!own || own.side !== side) own = { side, a: server[0], t };
   const dt = Math.min(0.05, (t - own.t) / 1000); own.t = t;
   own.a += Math.max(-max, Math.min(max, wrapAngle(target - own.a) * 30)) * dt;
@@ -333,6 +345,7 @@ function predictArm(s, t) {
   return { ...s, arms: { ...s.arms, [side]: [own.a, server[1]] } };
 }
 function frame() {
+  prompt = null;
   if (state) repHud();
   const f = state && sample(), t = performance.now();
   if (inRoom()) {
@@ -351,10 +364,10 @@ function frame() {
         ctx.textAlign = 'center'; ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 20px monospace'; ctx.fillText(TRAIN[training.kind].name, 480, 60);
         if (t - training.up < 1500) { ctx.fillStyle = '#ffe03a'; ctx.font = 'bold 40px monospace'; ctx.fillText('LEVEL UP!', 480, 130); }
       } else {
-        const me = { ...f[you], x: 0, y: -45, h: 45, f: room.dir, g: true, vx: dir * 3, an: room.x / 26, dead: false, bow: false,
+        const me = { ...f[you], x: 0, y: -45, h: 45, f: room.dir, g: true, vx: dir * 3, an: room.x / 26, dead: false, bow: false, noLabel: true, z: 0,
           arms: Object.fromEntries(Object.entries(f[you].arms).map(([k, v]) => [k, [room.dir > 0 ? 1.2 : 1.9, v[1]]])) };
-        ctx.save(); ctx.translate(room.x, 478); ctx.scale(2, 2); drawFighter(ctx, me, l, you, true); ctx.restore();
-        if (!shop && (nearGuy() || room.x > EXIT)) ctx.drawImage(sign, Math.min(770, room.x - 80), 190, 160, 36);
+        ctx.save(); ctx.translate(room.x, 478); ctx.scale(door.shop.size || 2.8, door.shop.size || 2.8); drawFighter(ctx, me, l, you, true); ctx.restore();
+        if (!shop && (nearGuy() || room.x > EXIT)) button(Math.min(800, room.x), 70);
         if (!shop && !nearGuy() && room.x <= EXIT) { ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 15px monospace';
           ctx.fillText(door.shop.id === 'train' ? 'Walk to the equipment' : door.shop.id === 'body' || door.shop.id === 'sell' ? 'Walk to the counter' : 'Walk to the keeper', 480, 40); }
       }
@@ -368,7 +381,8 @@ function frame() {
       const snap = snaps.at(-1);
       ctx.save(); ctx.translate(city ? -cam : 0, 0);
       if (!city) { blood(f, snap.db || []); for (const d of snap.db || []) drawDebris(ctx, d); }
-      for (const i of [1 - you, you]) {
+      if (!city) for (const s of f) { ctx.fillStyle = 'rgba(60,35,20,0.3)'; ctx.beginPath(); ctx.ellipse(s.x, WORLD.ground + s.z, 26, 6, 0, 0, Math.PI * 2); ctx.fill(); }
+      for (const i of [1 - you, you].sort((a, b) => f[a].z - f[b].z)) { // the one in front covers the one behind
         let s = f[i];
         if (i === you && door) { // walking to the door
           const k = Math.min(1, (t - door.at) / 700);
@@ -381,9 +395,11 @@ function frame() {
       const other = f[1 - you];
       if (other.inside) { const s = SHOPS.find(s => s.id === other.inside); ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText('Rival is inside', s.x, 295); }
       const near = !door && nearShop();
-      if (near) ctx.drawImage(sign, near.x - 80, 210, 160, 36);
+      
       for (const [x, y, a, magic] of snap.ar || []) (magic ? drawOrb : drawArrow)(ctx, x, y, a);
       ctx.restore();
+      if (near) button(near.x - cam, 215);
+      else if (door && city && isDown()) button(door.shop.x - cam, 215);
       if (city && other.x - cam < 0 || city && other.x - cam > WORLD.w) { ctx.fillStyle = '#4b5bab'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(other.x < cam ? '◀ RIVAL' : 'RIVAL ▶', other.x < cam ? 60 : 900, 40); }
     }
   }
