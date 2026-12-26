@@ -26,6 +26,15 @@ F takes out the two-handed bow (hold left click to draw, release to shoot), left
 - A big push knocks you down; a big kick sends you flying. Mash Space to get up (at least 1 second).
 - A heavy weapon still needs strength: if you are too weak you swing it slowly and it pushes less.
 
+## Creatures and the witch
+- A wild horse trots along the street and a rot waits somewhere in the cave (one of each for every player). Walk up and press E to catch it.
+- The Witch (middle of town) fits it onto you for 90 gold. It lasts the whole match, unless the limb is cut off or replaced at the Body Shop.
+- Horse legs: much faster, +60 health, no greaves or boots.
+- Root arm: 10% weaker, can't hold weapons, click shoots leaves, R sends roots that hold your rival for 2 s (10 s wait, jump to dodge).
+
+## Equipment
+I opens it in town: take off, wear and swap weapons and armor; things you replace go into the backpack (8 places). Potions you carry show on your belt.
+
 ## Rules I chose (change them in shared/data.js)
 - First to 3 wins takes the match. You get 3 minutes in the town between fights.
 - 160 gold to start, +120 after each fight, +60 extra for the winner.

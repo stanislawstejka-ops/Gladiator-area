@@ -24,6 +24,7 @@ export function play(kind) {
   else if (kind === 'shoot') tone(500, .12, 'triangle', .2, .3);
   else if (kind === 'cast') tone(700, .25, 'triangle', .15, 2);
   else if (kind === 'splash') noise(.2, 5000, .2);
+  else if (kind === 'click') { tone(1800, .03, 'square', .5); setTimeout(() => tone(900, .06, 'square', .4), 40); }
   else if (kind === 'fall') { noise(.25, 400, .7); tone(70, .25, 'sine', .5); }
   else if (kind === 'drink') tone(400, .3, 'sine', .15, 2.5);
 }

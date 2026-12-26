@@ -1,7 +1,8 @@
-import { WORLD, CITY, SHOPS, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, kindOf } from '/shared/data.js';
+import { WORLD, CITY, SHOPS, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf } from '/shared/data.js';
 
 import { loadSprites, url } from './sprites.js';
 import { drawTown, townsfolk } from './town.js';
+import { drawHorse, drawRot, drawRoots, drawLeaf, drawRitual } from './creatures.js';
 
 const img = {};
 // Hybrid rendering: upscale with hard pixel edges first, then rotate with smoothing on.
@@ -59,7 +60,7 @@ function hipX(s) {
   }
   return hips.get(s);
 }
-const LEG_ROW = { flesh: 0, iron: 1, muscle: 2 };
+const LEG_ROW = { flesh: 0, iron: 1, muscle: 2, horse: 0 };
 // Where the shin and foot are inside a leg pose (art pixels), so armor lines up with them.
 const shapes = new Map();
 function shape(s) {
@@ -136,6 +137,11 @@ function pose(s, i) {
 }
 const WPIX = 2;
 export const art = name => img[name];
+export const horse = (ctx, opts) => drawHorse(ctx, img, opts);
+export const rot = (ctx, x, ground, t) => drawRot(ctx, img, x, ground, t);
+export const roots = (ctx, x, ground, dir) => drawRoots(ctx, img, x, ground, dir);
+export const leaf = (ctx, x, y) => drawLeaf(ctx, img, x, y);
+export const ritualScene = (ctx, ritual, t, player, sound) => drawRitual(ctx, img, ritual, t, player, sound);
 // Draw a weapon with its handle in the hand. (0,0) is the hand; +x points away from the handle.
 function drawWeapon(ctx, w) {
   if (w.startsWith('axe') || w.startsWith('staff') || w === 'pickaxe') { // your art stands upright: turn it
@@ -162,14 +168,20 @@ export function drawFighter(ctx, s, l, idx, me) {
   ctx.save();
   if (s.down && !s.dead) { // lying on the floor
     ctx.translate(s.x - s.down * 22, s.y + s.h - 18); ctx.rotate(s.down * Math.PI / 2);
-    s = { ...s, h: 45, vx: 0, g: true, frame: 0 };
+    s = { ...s, h: isCentaur(l) ? 65 : 45, vx: 0, g: true, frame: 0 };
   } else ctx.translate(s.x, s.y);
   if (s.dead) { ctx.translate(0, s.h - 15); ctx.rotate(-s.f * Math.PI / 2); }
   const moving = Math.abs(s.vx) > 0.3, swing = !s.g ? 0.5 : moving ? Math.sin(s.an) * 0.45 : 0;
 
   const an = s.frame !== undefined ? { frame: s.frame, lift: 0, dir: s.f } : pose(s, idx), hipY = s.dead ? 0 : an.lift;
-  const boots = set('boots'), greaves = set('greaves');
-  for (const [part, off, dir] of [['legL', -7, 1], ['legR', 7, -1]]) {
+  const centaur = isCentaur(l), boots = centaur ? undefined : set('boots'), greaves = centaur ? undefined : set('greaves');
+  if (centaur && !s.upper) {
+    ctx.save(); ctx.translate(0, s.h);
+    const gait = !moving || !s.g || s.dead ? 'stand' : s.run ? 'run' : 'walk';
+    drawHorse(ctx, img, { an: s.an, gait, dir: an.dir, head: false, front: s.parts.legL > 0, back: s.parts.legR > 0 });
+    ctx.restore();
+  }
+  if (!centaur && !s.upper) for (const [part, off, dir] of [['legL', -7, 1], ['legR', 7, -1]]) {
     if (!(s.parts[part] > 0)) continue;
     const kind = l.body[part] || 'flesh', row = kind === 'flesh' ? l.train.legs : LEG_ROW[kind];
     const name = `leg${row}_${an.frame}`, leg = tinted(name, BODY.leg[kind].tint);
@@ -193,7 +205,7 @@ export function drawFighter(ctx, s, l, idx, me) {
   ctx.translate(0, hipY);
   if (s.lean) ctx.rotate(s.lean); // upper body bends around the hips
   // torso, hips
-  sprite(ctx, FITTED[greaves] ? fittedHips(greaves) : img.hips, 0, -9);
+  if (!centaur) sprite(ctx, FITTED[greaves] ? fittedHips(greaves) : img.hips, 0, -9);
   const t = bodySprite('torso', 'torso');
   ctx.drawImage(t, -18, -46, 36, 40);
   if (l.body.torso === 'flesh') { // your abs and chest shapes, from training
@@ -213,6 +225,9 @@ export function drawFighter(ctx, s, l, idx, me) {
     ctx.drawImage(c, -w / 2, -45, w, h);
   }
   ctx.fillStyle = color; ctx.fillRect(-16, -11, 32, 5); // team sash
+  // the potions you carry hang from your belt
+  const belt = Object.entries(l.potions).flatMap(([k, n]) => Array(Math.max(0, n)).fill(img[POTIONS[k].icon])).slice(0, 4);
+  belt.forEach((p, i) => { const h = 15, w = h * p.width / p.height, x = [-17, 7, -9, -1][i]; ctx.drawImage(p, x, -8 + (i > 1 ? 2 : 0), w, h); });
   sprite(ctx, img.head, 0, -68);
   const helm = worn('helmet');
   if (helm === 'helm_knight') fit(ctx, helm, -14, -88, 26, 46);
@@ -230,9 +245,10 @@ export function drawFighter(ctx, s, l, idx, me) {
     ctx.save(); ctx.rotate(-Math.PI / 2); // arm art hangs downwards
     const lvl = l.train[side], own = (l.body[side] || 'flesh') === 'flesh' && lvl;
     const arm = own ? img[lvl === 1 ? 'arm_toned' : 'arm_muscle'] : bodySprite(side, side), aw = arm.width / arm.u * P;
-    ctx.drawImage(arm, -aw / 2, -5, aw, 48);
+    if (l.body[side] === 'rot') ctx.drawImage(arm, -12, -6, 24, 54); else ctx.drawImage(arm, -aw / 2, -5, aw, 48);
     ctx.restore();
     ctx.restore();
+    if (s.without) continue;
     const pad = set('bracers' + side.slice(-1)); // shoulder pads sit on the shoulder, not on the swinging hand
     if (FITTED[pad]) { // same scale as the chest plate, so the two read as one suit
       const big = l.body.torso === 'muscle' || (l.body.torso === 'flesh' && l.train.chest === 2);
@@ -248,6 +264,10 @@ export function drawFighter(ctx, s, l, idx, me) {
     ctx.save(); ctx.translate(0, -35); ctx.rotate(s.aim); ctx.translate(44, 0); ctx.scale(-1, 1);
     ctx.drawImage(b, -6, -bh / 2, bw, bh); ctx.restore();
     if (s.draw > 0 && l.arrows > 0) drawArrow(ctx, Math.cos(s.aim) * (48 - s.draw * 22), -35 + Math.sin(s.aim) * (48 - s.draw * 22), s.aim);
+  }
+  if (s.rooted > 0 && !s.dead) { // the roots wrap around whoever they catch
+    const w = img.rootwrap, ww = 62, hh = (s.h + 52) * Math.min(1, (2 - s.rooted) * 6 + 0.3);
+    ctx.drawImage(w, -ww / 2, s.h + 3 - hh - hipY, ww, hh);
   }
   ctx.restore();
   ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#15151f';
@@ -339,7 +359,7 @@ export function drawScene(ctx, phase, cam = 0) {
 export function drawDebris(ctx, d) {
   const arm = d.part.startsWith('arm');
   const def = BODY[arm ? 'arm' : 'leg'][d.kind || 'flesh'];
-  const sprite = tinted(arm ? def.sprite || d.part : `leg${LEG_ROW[d.kind || 'flesh']}_0`, def.tint);
+  const sprite = tinted(arm ? def.sprite || d.part : d.kind === 'horse' ? 'horse_legF' : `leg${LEG_ROW[d.kind || 'flesh']}_0`, def.tint);
   ctx.save(); ctx.translate(d.x, d.y); ctx.rotate(d.a);
   if (d.weapon) { ctx.save(); ctx.translate(16, 0); ctx.rotate(-0.5); drawWeapon(ctx, d.weapon); ctx.restore(); }
   ctx.rotate(-Math.PI / 2);
@@ -444,11 +464,11 @@ export function drawInterior(ctx, shop) {
 // Training animations. p = progress through one repetition (0..1); 0 = resting. (x, y) = floor under the player.
 export function drawExercise(ctx, kind, p, l, me, x, y) {
   const k = Math.sin(Math.PI * p); // out and back again
-  const base = { ...me, x: 0, y: -45, h: 45, f: 1, g: true, vx: 0, an: 0, dead: false, bow: false, s: 0, frame: 0, lean: 0, act: null };
+  const tall = isCentaur(l) ? 65 : 45, base = { ...me, x: 0, y: -tall, h: tall, f: 1, g: true, vx: 0, an: 0, dead: false, bow: false, s: 0, frame: 0, lean: 0, act: null };
   const arms = angle => Object.fromEntries(Object.keys(me.arms).map(a => [a, [typeof angle === 'function' ? angle(a) : angle, 'fist']]));
   ctx.save(); ctx.translate(x, y); ctx.scale(2.8, 2.8);
   if (kind === 'abs') { // lying on the floor, sit up
-    drawFighter(ctx, { ...base, y: -10, frame: 2, legRot: -1.25, lean: -1.5 + k * 1.3, arms: arms(-1.1 + k) }, l, 0, true);
+    drawFighter(ctx, { ...base, y: isCentaur(l) ? -tall : -10, frame: 2, legRot: -1.25, lean: -1.5 + k * 1.3, arms: arms(-1.1 + k) }, l, 0, true);
   } else if (kind === 'chest') { // push-up: the whole body tips around the toes
     const tilt = 0.95 + k * 0.3; // radians from upright
     ctx.translate(-55, -10); ctx.rotate(tilt);
@@ -458,7 +478,7 @@ export function drawExercise(ctx, kind, p, l, me, x, y) {
     drawFighter(ctx, { ...base, arms: arms(side => side === kind ? a : 1.6) }, l, 0, true);
     ctx.drawImage(img.dumbbell, off + Math.cos(a) * 40 - 17, -80 + Math.sin(a) * 40 - 10, 34, 20);
   } else { // deadlift: bend down, grab the bar, stand up
-    const lean = k * 1.15, h = 45 - k * 20;
+    const lean = k * 1.15, h = tall - k * 20;
     drawFighter(ctx, { ...base, y: -h, h, frame: k > 0.65 ? 2 : k > 0.3 ? 1 : 0, lean, arms: arms(Math.PI / 2 - lean) }, l, 0, true);
     const hx = Math.sin(lean) * 35, hy = -h - Math.cos(lean) * 35 + 40;
     ctx.drawImage(img.dumbbell, hx - 42, Math.min(hy, -18) - 16, 84, 34);

@@ -128,6 +128,34 @@ for i, frame in enumerate(ImageSequence.Iterator(Image.open(f'{src}/button_e.gif
     frame.convert('RGBA').resize((128, 128), Image.NEAREST).save(f'{out}/button_e{i}.png')
 for unused in ('tent', 'alchemist'):
     if os.path.exists(f'{out}/{unused}.png'): os.remove(f'{out}/{unused}.png')
+# ---- witch, her rooms and the two creatures (all drawn 8x) ----
+def small(name): return load(name).resize((128, 128), Image.NEAREST)
+house = small('witch_house').crop((0, 0, 128, 101)); save(house.crop(house.getbbox()), 'witch_house', 1)
+small('witch_inside').crop((0, 26, 128, 104)).save(f'{out}/witch_in0.png')
+def without(im, box, drop):
+    im = im.crop(box)
+    im.putdata([(0, 0, 0, 0) if drop(p) else p for p in im.getdata()]); return im.crop(im.getbbox())
+cut = small('witch_cut'); walls = (cut.getpixel((40, 8))[:3], cut.getpixel((40, 90))[:3], cut.getpixel((127, 1))[:3])
+for name, box in (('witch_body', (0, 0, 36, 76)), ('witch_knife', (36, 0, 71, 32)), ('witch_table', (55, 29, 121, 77))):
+    save(without(cut, box, lambda p: p[:3] in walls or not p[3]), name, 1)
+mon = small('monsters')
+horse = mon.crop((0, 48, 76, 96))
+for x in range(20, 76):
+    for y in range(4): horse.putpixel((x, y), (0, 0, 0, 0))  # hooves of the drawing above
+def erase(im, x0, y0, x1, y1):
+    for x in range(x0, x1):
+        for y in range(y0, y1): im.putpixel((x, y), (0, 0, 0, 0))
+# the horse comes apart into a body and two legs, so it can walk and gallop
+body = horse.copy(); erase(body, 18, 25, 35, 48); erase(body, 41, 25, 58, 48); body.save(f'{out}/horse_body.png')
+trunk = body.copy(); erase(trunk, 0, 0, 22, 25); erase(trunk, 0, 0, 27, 11); erase(trunk, 0, 0, 76, 8); trunk.save(f'{out}/horse_trunk.png')  # no neck or head: the centaur
+horse.crop((21, 21, 34, 48)).save(f'{out}/horse_legF.png')
+horse.crop((43, 21, 56, 48)).save(f'{out}/horse_legB.png')
+save(mon.crop((86, 3, 115, 53)), 'rot', 1)
+save(mon.crop((80, 61, 99, 107)), 'rot_arm', 1)
+save(mon.crop((17, 113, 56, 128)), 'roots', 1)
+save(mon.crop((52, 111, 67, 122)), 'leaf', 1)
+wrap = mon.crop((0, 101, 18, 128))  # only the roots and leaves around the held player, not the player
+wrap.putdata([p if p[3] and (abs(p[0] - p[1]) > 25 and p[1] < 130 and p[0] > 100 or p[1] > p[0] + 15) else (0, 0, 0, 0) for p in wrap.getdata()]); save(wrap, 'rootwrap', 1)
 # ---- townsfolk who walk around the town ----
 folk = load('townsfolk').resize((128, 128), Image.NEAREST)
 knight = folk.crop((22, 62, 46, 115))

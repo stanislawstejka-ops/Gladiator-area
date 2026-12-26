@@ -47,10 +47,12 @@ export const PART_NAMES = { head: 'Head', torso: 'Torso', armL: 'Left arm', armR
 export const BODY = {
   arm:   { flesh: { name: 'Arm', hp: 60, str: 10, price: 60, sprite: null },
            muscle: { name: 'Muscle arm', hp: 75, str: 15, price: 130, sprite: 'arm_muscle' },
-           iron: { name: 'Iron arm', hp: 110, str: 13, price: 160, sprite: 'arm_toned', tint: '#8b93a8' } },
+           iron: { name: 'Iron arm', hp: 110, str: 13, price: 160, sprite: 'arm_toned', tint: '#8b93a8' },
+           rot: { name: 'Root arm', hp: 60, str: 10, price: 0, sprite: 'rot_arm' } },  // made by the witch
   leg:   { flesh: { name: 'Leg', hp: 60, str: 10, price: 60, sprite: null },
            muscle: { name: 'Muscle leg', hp: 80, str: 14, price: 120, sprite: 'leg_muscle' },
-           iron: { name: 'Iron leg', hp: 115, str: 11, price: 140, sprite: null, tint: '#8b93a8' } },
+           iron: { name: 'Iron leg', hp: 115, str: 11, price: 140, sprite: null, tint: '#8b93a8' },
+           horse: { name: 'Horse legs', hp: 100, str: 12, price: 0, sprite: null } },
   torso: { flesh: { name: 'Torso', hp: 120, str: 10, price: 0, sprite: 'torso' },
            muscle: { name: 'Muscle torso', hp: 160, str: 14, price: 150, sprite: 'torso_muscle' } },
   head:  { flesh: { name: 'Head', hp: 60, str: 10, price: 0, sprite: 'head' } },
@@ -63,6 +65,7 @@ export const CITY = { w: 4200, start: 1550 };
 export const SHOPS = [
   { id: 'smith', name: 'Blacksmith', bx: 480,  x: 604,  scale: 4.5, sprite: 'forge', inside: { sprite: 'smith_in', frames: 21, ms: 300, y: 0, wall: '#272736' },     talk: 300 },
   { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 4,   sprite: 'wizard', inside: { sprite: 'wizard_in', frames: 33, ms: 300, y: 0, wall: '#43434f', ownDoor: true }, talk: 390 },
+  { id: 'witch', name: 'Witch',      bx: 1580, x: 1580, scale: 3.6, sprite: 'witch_house', inside: { sprite: 'witch_in', frames: 1, ms: 1000, y: 0, wall: '#43434f' }, talk: 390 },
   { id: 'train', name: 'Training',   bx: 2020, x: 2081, scale: 5.5, sprite: 'house', inside: { sprite: 'gym_in', frames: 20, ms: 200, y: -20, wall: '#322947' },     talk: 420 },
   { id: 'body',  name: 'Body Shop',  bx: 2720, x: 2720, scale: 11,  sprite: 'dark',                       talk: 250 },
   { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
@@ -121,7 +124,7 @@ export const RULES = { prep: 180, winsNeeded: 3, maxFights: 5, startMoney: 160, 
 export const WEIGHT = {
   body: 70,
   muscle: { abs: 2, chest: 3, armL: 2, armR: 2, legs: 4 },   // per training level
-  part: { arm: { muscle: 5, iron: 9 }, leg: { muscle: 5, iron: 9 } }, // bought limbs are heavier
+  part: { arm: { muscle: 5, iron: 9 }, leg: { muscle: 5, iron: 9, horse: 15 } }, // bought limbs are heavier
   lost: { arm: 6, leg: 10 },
   weaponPerUnit: 3,  // weapon 'weight' x this = kg
   bow: 5,
@@ -152,3 +155,15 @@ export const KICK = { time: 0.35, hitAt: 0.14, cooldown: 0.9, reach: 1.6, damage
 export const GETUP = { minTime: 1, presses: 8, decay: 0.12 }; // knocked down: mash Space
 // Arena depth: W/S walk towards the back wall or the front. z is in pixels; attacks only land within "reach".
 export const LANE = { min: -30, max: 60, reach: 28, speed: 0.55 };
+
+// ---- the witch and her creatures ----
+export const WITCH = { price: 90 };
+export const HORSE = { speed: 1.6, health: 60, height: 1.3 };          // centaur: faster, tougher, taller, no leg armor
+export const ROT = { strength: 0.9, leafDamage: 8, leafEvery: 0.7,     // root arm: a bit weaker, but shoots leaves
+  hold: 2, wait: 10, speed: 520, range: 620 };                          // R: roots crawl over and hold the rival
+export const isCentaur = l => l.body.legL === 'horse' || l.body.legR === 'horse';
+export const rootArm = l => l.body.armL === 'rot' ? 'armL' : l.body.armR === 'rot' ? 'armR' : null;
+export const BACKPACK = 8; // spare weapons and armor you can carry
+// The wild horse trots up and down the street; server and client work out the same spot from the time in town.
+export const horseAt = (t, i) => 3000 + 550 * Math.sin(t * 0.22 + i * Math.PI);
+export const horseSpeed = (t, i) => 550 * 0.22 * Math.cos(t * 0.22 + i * Math.PI); // px per second

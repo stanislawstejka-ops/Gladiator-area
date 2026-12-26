@@ -39,6 +39,7 @@ button.img{background:none;border:0;padding:0;margin:0;width:62%}#shop button.im
 #shop.smith{width:min(62%,500px)}
 #shop:not(.smith){width:min(70%,480px);font-size:13px}
 .why{color:#ff9a8a}
+.bag{width:min(80%,480px);font-size:12px}.bag h3{margin:6px 0 2px}#shop img.mini{width:22px;height:22px;object-fit:contain;vertical-align:middle;margin-right:4px}.row small{opacity:.85}
 button.go{background:#3ca370;color:#fff;min-width:54px}
 button.ex,#rep{position:relative;display:block;overflow:hidden;background:#272736;color:#f4e3c1;user-select:none;touch-action:manipulation}
 button.ex{width:100%;text-align:left;margin:4px 0;padding:3px 8px}
