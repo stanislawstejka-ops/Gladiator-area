@@ -116,3 +116,37 @@ export const STOCK = {
   alch:  { Potions: ['heal', 'rage', 'speed', 'mana'], Magic: ['staff1', 'staff2', 'staff3', 'helm_wizard'] },
 };
 export const RULES = { prep: 180, winsNeeded: 3, maxFights: 5, startMoney: 160, income: 120, winBonus: 60, baseHp: 200, suddenDeath: 90 };
+
+// ---- weight (kg). Heavier = slower, lower jump, and harder pushes. All numbers are easy to change here. ----
+export const WEIGHT = {
+  body: 70,
+  muscle: { abs: 2, chest: 3, armL: 2, armR: 2, legs: 4 },   // per training level
+  part: { arm: { muscle: 5, iron: 9 }, leg: { muscle: 5, iron: 9 } }, // bought limbs are heavier
+  lost: { arm: 6, leg: 10 },
+  weaponPerUnit: 3,  // weapon 'weight' x this = kg
+  bow: 5,
+  armor: { helm_knight: 5, helm_horned: 6, helm_wizard: 1, leather_chest: 5, gem_chest: 10, diamond_chest: 14,
+    leather_greaves: 4, gem_greaves: 7, diamond_greaves: 10, leather_boots: 2, gem_boots: 3, diamond_boots: 4,
+    leather_shoulders: 1.5, gem_shoulders: 2.5, diamond_shoulders: 3 },
+};
+export const itemWeight = id => WEIGHT.armor[id] ?? (id === 'bow' ? WEIGHT.bow : WEAPONS[id] && id !== 'fist' ? WEAPONS[id].weight * WEIGHT.weaponPerUnit : 0);
+// Total weight right now: lost limbs, broken armor and dropped weapons no longer count.
+export function weightOf(l) {
+  let kg = WEIGHT.body;
+  for (const [k, per] of Object.entries(WEIGHT.muscle)) {
+    const part = k === 'armL' || k === 'armR' ? k : k === 'legs' ? null : 'torso';
+    const flesh = part ? l.body[part] === 'flesh' : l.body.legL === 'flesh' || l.body.legR === 'flesh';
+    if (flesh) kg += per * (l.train[k] || 0);
+  }
+  for (const p of ['armL', 'armR', 'legL', 'legR']) {
+    const kind = p.slice(0, 3);
+    if (!l.body[p]) kg -= WEIGHT.lost[kind]; else kg += WEIGHT.part[kind][l.body[p]] || 0;
+  }
+  for (const side of ['armL', 'armR']) { const w = l.weapons[side]; if (w && w.dur > 0 && l.body[side]) kg += itemWeight(w.type); }
+  if (l.bow) kg += WEIGHT.bow;
+  for (const a of Object.values(l.armor)) if (a && a.dur > 0) kg += itemWeight(a.type);
+  return Math.round(kg);
+}
+export const speedFactor = kg => Math.max(0.65, Math.min(1.08, 1 - (kg - WEIGHT.body) * 0.005));
+export const KICK = { time: 0.35, hitAt: 0.14, cooldown: 0.9, reach: 1.6, damage: 7 };
+export const GETUP = { minTime: 1, presses: 8, decay: 0.12 }; // knocked down: mash Space

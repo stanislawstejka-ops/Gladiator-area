@@ -155,7 +155,11 @@ export function drawFighter(ctx, s, l, idx, me) {
   const set = key => worn(key)?.split('_')[0];
   ctx.imageSmoothingEnabled = true;
   const bodySprite = (part, fallback) => { const d = BODY[kindOf(part)][l.body[part] || 'flesh']; return tinted(d.sprite || fallback, d.tint); };
-  ctx.save(); ctx.translate(s.x, s.y);
+  ctx.save();
+  if (s.down && !s.dead) { // lying on the floor
+    ctx.translate(s.x - s.down * 22, s.y + s.h - 18); ctx.rotate(s.down * Math.PI / 2);
+    s = { ...s, h: 45, vx: 0, g: true, frame: 0 };
+  } else ctx.translate(s.x, s.y);
   if (s.dead) { ctx.translate(0, s.h - 15); ctx.rotate(-s.f * Math.PI / 2); }
   const moving = Math.abs(s.vx) > 0.3, swing = !s.g ? 0.5 : moving ? Math.sin(s.an) * 0.45 : 0;
 
@@ -166,7 +170,8 @@ export function drawFighter(ctx, s, l, idx, me) {
     const kind = l.body[part] || 'flesh', row = kind === 'flesh' ? l.train.legs : LEG_ROW[kind];
     const name = `leg${row}_${an.frame}`, leg = tinted(name, BODY.leg[kind].tint);
     const w = leg.width / leg.u * P, h = leg.height / leg.u * P;
-    ctx.save(); ctx.translate(off, hipY); ctx.rotate(s.legRot ?? swing * dir * (s.g ? 1 : 0.25));
+    ctx.save(); ctx.translate(off, hipY); const kicking = s.kick > 0 && Math.sign(off) === s.f;
+    ctx.rotate(kicking ? -s.f * 1.5 * Math.sin(Math.PI * s.kick) : s.legRot ?? swing * dir * (s.g ? 1 : 0.25));
     if (an.dir > 0) ctx.scale(-1, 1); // art faces left, so mirror it when heading right
     const foot = s.legRot !== undefined ? h : s.h - hipY, left = -hipX(leg) * P, top = foot - h;
     ctx.drawImage(leg, left, top, w, h);
@@ -243,6 +248,10 @@ export function drawFighter(ctx, s, l, idx, me) {
   ctx.restore();
   ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#15151f';
   if (s.lean !== undefined) return;
+  if (s.down && !s.dead) { // get-up bar
+    ctx.fillStyle = '#15151f'; ctx.fillRect(s.x - 42, s.y - 62, 84, 12); ctx.fillStyle = '#ffe03a'; ctx.fillRect(s.x - 40, s.y - 60, 80 * s.up, 8);
+    if (me) { ctx.font = 'bold 16px monospace'; ctx.fillStyle = Math.floor(performance.now() / 150) % 2 ? '#ffe03a' : '#f4e3c1'; ctx.fillText('MASH SPACE!', s.x, s.y - 68); ctx.font = 'bold 13px monospace'; ctx.fillStyle = '#15151f'; }
+  }
   ctx.fillText(me ? 'YOU' : 'RIVAL', s.x + 1, s.y - 89); ctx.fillStyle = color; ctx.fillText(me ? 'YOU' : 'RIVAL', s.x, s.y - 90);
 }
 

@@ -90,6 +90,8 @@ export class Match {
       if (f?.inside === 'train' && !p.session && Object.hasOwn(TRAIN, kind) && p.l.train[kind] < REPS.length && canTrain(p.l.body, kind))
         p.session = { kind, left: REP_TIME * 0.85 }; // a little slack for network jitter
     }
+    else if (m.t === 'kick' && this.phase === 'arena' && !this.paused()) this.fight.kick(i);
+    else if (m.t === 'getup' && this.phase === 'arena' && !this.paused()) this.fight.getUp(i);
     else if (m.t === 'bow') this.fight?.toggleBow(i);
     else if (m.t === 'drink' && this.phase === 'arena' && !this.paused()) { this.fight.drink(i); this.sync(); }
     else if (m.t === 'buy' && this.phase === 'city') { if (this.buy(i, String(m.shop), String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }

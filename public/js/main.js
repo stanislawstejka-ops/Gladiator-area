@@ -1,4 +1,4 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, CAVE, CAVE_LEVELS } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, CAVE, CAVE_LEVELS } from '/shared/data.js';
 import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, sign, art } from './render.js';
 import { url } from './sprites.js';
 import { play, unlock } from './audio.js';
@@ -43,6 +43,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && (state?.phase === 'city' || state?.phase === 'arena')) e.preventDefault(); // Space jumps, it must not press buttons
   if (MAP[e.code]) { keys[MAP[e.code]] = true; if (!door) sendInput(); }
   if (e.repeat) return;
+  if (e.code === 'Space' && !e.repeat && state?.phase === 'arena' && snaps.at(-1)?.f[you]?.down) send({ t: 'getup' });
   if (e.code === 'KeyX') send({ t: 'swap' });
   if (e.code === 'KeyF') send({ t: 'bow' });
   if (e.code === 'KeyQ') send({ t: 'drink' });
@@ -63,6 +64,8 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; fire = f
 function point(e) { const r = canvas.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * WORLD.w / r.width; mouse.y = (e.clientY - r.top) * WORLD.h / r.height; }
 let lastSent = 0;
 addEventListener('mousemove', e => { point(e); const now = performance.now(); if (!door && now - lastSent > 15 && (state?.phase === 'city' || state?.phase === 'arena')) { lastSent = now; sendInput(); } });
+addEventListener('contextmenu', e => { if (e.target === canvas) e.preventDefault(); }); // right button kicks
+addEventListener('mousedown', e => { if (e.button === 2 && e.target === canvas && state?.phase === 'arena') { e.preventDefault(); send({ t: 'kick' }); } });
 addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (training) doRep(); else if (inCave()) mineSwing(true); else if (!door) { fire = true; sendInput(); } });
 addEventListener('pointerup', () => { if (fire) { fire = false; sendInput(); } });
 setInterval(() => !door && (state?.phase === 'city' || state?.phase === 'arena') && sendInput(), 33);
@@ -200,13 +203,13 @@ const nearShop = () => { const me = snaps.at(-1)?.f[you]; return state?.phase ==
 const coin = n => `<span class="price"><img src="${url('ui_coin')}" alt="gold">${n}</span>`;
 let page = 0, tab = 0, hand = 'R', shopKey = '';
 function ware(id) {
-  if (id === 'bow') return { id, name: 'Bow', price: BOW.price, icon: 'bow0', info: `two hands (F)<br>${BOW.arrows} arrows` };
+  if (id === 'bow') return { id, name: 'Bow', price: BOW.price, icon: 'bow0', info: `two hands (F) · ${itemWeight('bow')} kg<br>${BOW.arrows} arrows` };
   if (id === 'arrows') return { id, name: ARROWS.name, price: ARROWS.price, icon: 'arrow', info: 'ammo for the bow', nosell: true };
   if (POTIONS[id]) return { id, ...POTIONS[id], nosell: true };
-  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, info: `blocks ${Math.round(a.absorb * 100)}%<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}${a.ore ? '<br>needs blue ore' : ''}` }; }
+  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, info: `blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id)} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}${a.ore ? '<br>needs blue ore' : ''}` }; }
   const w = WEAPONS[id];
   return { id, name: w.name, price: w.price, icon: /axe|staff/.test(id) ? id : null,
-    info: w.magic ? `magic ${w.magic}<br>click to cast<br>12 charges` : `dmg ${w.damage} · wt ${w.weight}<br>str ${w.strength} · dur ${w.durability}` };
+    info: w.magic ? `magic ${w.magic}<br>click to cast<br>12 charges` : `dmg ${w.damage} · ${Math.round(itemWeight(id))} kg<br>str ${w.strength} · dur ${w.durability}` };
 }
 function owned(it, l) {
   if (it.id === 'bow') return l.bow;
@@ -291,7 +294,7 @@ function hud() {
     const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
     return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${l.bow ? ' · arrows ' + l.arrows : ''}
       <div class="bar"><i style="width:${s ? 100 * s.hp / s.max : 100}%"></i></div>
-      <div class="parts">${parts}</div>${hand('armL')} | ${hand('armR')}<br>${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div>`;
+      <div class="parts">${parts}</div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div>`;
   };
   const mid = state.paused ? 'Rival disconnected…' : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
   $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
@@ -317,7 +320,7 @@ let own = null;
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 function predictArm(s, t) {
   const side = s.act, server = snaps.at(-1).f[you].arms[side];
-  if (!server || s.dead || s.bow || state.phase === 'result') { own = null; return s; }
+  if (!server || s.dead || s.down || s.bow || state.phase === 'result') { own = null; return s; }
   const l = state.players[you], def = WEAPONS[server[1]] || WEAPONS.fist, kind = l.body[side] || 'flesh';
   const strength = BODY.arm[kind].str + (l.train[side] + l.train.chest / 2) * 2;
   const max = def.speed * (def.strength ? Math.min(1, strength / def.strength) : 1);

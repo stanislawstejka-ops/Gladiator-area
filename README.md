@@ -17,8 +17,14 @@ Click "Create room" in one, then open the same address (with ?room=CODE) in the 
 Free Render services sleep when idle, so the first visit can be slow. Rooms are kept in memory and are lost if the server restarts.
 
 ## Controls
-A/D move, Shift run, Space jump, S crouch, mouse moves the active arm, X switches arm,
+A/D move, Shift run, Space jump, S crouch, right mouse button kicks, mouse moves the active arm, X switches arm,
 F takes out the two-handed bow (hold left click to draw, release to shoot), left click casts when holding a staff, E walks into a building (walk to the keeper and press E to trade; training is free: pick an exercise and click (or press Space) once per repetition) (stand by the building), Q drinks a healing potion.
+
+## Weight, pushing and knockdowns
+- Everything weighs something (WEIGHT in shared/data.js). Heavier = slower and lower jumps. Leg muscle makes you faster overall.
+- Every attack pushes. The push grows with how much heavier you are than your rival, and with a heavier weapon.
+- A big push knocks you down; a big kick sends you flying. Mash Space to get up (at least 1 second).
+- A heavy weapon still needs strength: if you are too weak you swing it slowly and it pushes less.
 
 ## Rules I chose (change them in shared/data.js)
 - First to 3 wins takes the match. You get 3 minutes in the town between fights.
