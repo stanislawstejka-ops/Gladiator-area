@@ -1,0 +1,202 @@
+// One room = one two-player tournament: lobby -> city -> arena -> ... -> over
+import { randomUUID, randomInt } from 'node:crypto';
+import { Fight } from './world.js';
+import { ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf } from '../shared/data.js';
+
+const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
+  body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
+  potions: { heal: 0, rage: 0, speed: 0 }, mana: 0, bow: false, arrows: 0, ores: noOres() });
+
+// Random ores for every cave level, scattered over the floor, the back wall and the ceiling.
+// x is across the screen, y is the height of the ore's centre above that level's floor, rot its angle.
+export function spawnCave() {
+  let id = 0;
+  const rand = (a, b) => a + (b - a) * randomInt(0, 10001) / 10000;
+  const place = surface => surface === 0 ? { x: rand(140, 820), y: rand(14, 24), rot: rand(-0.45, 0.45) }  // floor
+    : surface === 1 ? { x: rand(140, 820), y: rand(55, 140), rot: rand(-Math.PI, Math.PI) }               // wall
+    : { x: rand(140, 820), y: rand(CAVE.open - 34, CAVE.open - 24), rot: Math.PI + rand(-0.5, 0.5) };      // ceiling
+  return CAVE_LEVELS.map(level => {
+    const roll = () => { let n = randomInt(Object.values(level.chance).reduce((a, b) => a + b, 0));
+      return Object.keys(level.chance).find(k => (n -= level.chance[k]) < 0); };
+    const ores = [];
+    for (let i = 0; i < level.count; i++) {
+      const kind = level.sure[i] || roll(), surface = [0, 0, 1, 1, 1, 2][randomInt(6)];
+      let spot, best = -1;
+      for (let t = 0; t < 60 && best < 62; t++) { // keep the ores apart; take the roomiest try
+        const s = place(surface), gap = Math.min(999, ...ores.map(o => Math.hypot(o.x - s.x, o.y - s.y)));
+        if (gap > best) { best = gap; spot = s; }
+      }
+      ores.push({ id: ++id, kind, x: Math.round(spot.x), y: Math.round(spot.y), rot: Math.round(spot.rot * 100) / 100, hp: ORES[kind].hits });
+    }
+    return ores;
+  });
+}
+
+export class Match {
+  constructor(code, onEmpty) { this.code = code; this.players = []; this.phase = 'lobby'; this.timer = 0; this.tick = 0; this.onEmpty = onEmpty;
+    this.loop = setInterval(() => this.update(), 1000 / 60); }
+
+  join(ws, token) {
+    let p = this.players.find(q => q.token === token);
+    if (p) { p.ws?.close(); p.ws = ws; p.gone = 0; }
+    else {
+      if (this.players.length >= 2) return null;
+      p = { ws, token: randomUUID(), l: fresh(), gone: 0 }; this.players.push(p);
+    }
+    this.send(p, { t: 'joined', code: this.code, you: this.players.indexOf(p), token: p.token });
+    if (this.phase === 'lobby' && this.players.length === 2) this.city(); else this.sync();
+    return p;
+  }
+
+  leave(p, ws) { if (p.ws !== ws) return; p.ws = null; p.gone = Date.now(); if (this.fight) this.fight.f[this.players.indexOf(p)].keys = {}; this.sync(); }
+
+  send(p, msg) { if (p.ws?.readyState === 1) p.ws.send(JSON.stringify(msg)); }
+  all(msg) { for (const p of this.players) this.send(p, msg); }
+  sync() {
+    this.all({ t: 'state', phase: this.phase, time: Math.ceil(this.timer), paused: this.paused(), winner: this.result ?? null,
+      champion: this.champion ?? null, players: this.players.map(p => p.l) });
+  }
+  paused() { return this.phase !== 'lobby' && this.players.some(p => !p.ws); }
+
+  city() { for (const p of this.players) { p.session = null; p.cave = null; p.mineTick = -1e9; } this.phase = 'city'; this.timer = Number(process.env.PREP_SECONDS) || RULES.prep; this.result = null; this.fight = new Fight(this.players.map(p => p.l), { combat: false }); this.sync(); }
+  arena() {
+    this.phase = 'arena'; this.fight = new Fight(this.players.map(p => p.l), { combat: true });
+    this.players.forEach((p, i) => { if (p.l.potions.rage) { p.l.potions.rage--; this.fight.f[i].rage = true; } if (p.l.potions.speed) { p.l.potions.speed--; this.fight.f[i].speedy = true; } });
+    this.sync();
+  }
+  end(w) {
+    this.players[w].l.score++; this.result = w;
+    this.phase = 'result'; this.timer = 4;
+    this.players.forEach((p, i) => {
+      p.l.money += RULES.income + (i === w ? RULES.winBonus : 0);
+    });
+    if (this.players[w].l.score >= RULES.winsNeeded) { this.champion = w; this.phase = 'over'; }
+    this.sync();
+  }
+
+  message(p, m) {
+    const i = this.players.indexOf(p);
+    if (m.t === 'input') this.fight?.input(i, m);
+    else if (m.t === 'swap') this.fight?.swap(i);
+    else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i]) {
+      this.fight.f[i].inside = SHOPS.some(s => s.id === m.shop) ? m.shop : null;
+      if (m.shop === 'cave') this.send(p, { t: 'cave', levels: p.cave ||= spawnCave() }); // one batch of ores per town visit
+    }
+    else if (m.t === 'mine' && this.phase === 'city' && !this.paused()) this.mine(p, i, m.level, m.id);
+    else if (m.t === 'sellore' && this.phase === 'city') { if (this.sellOre(i, String(m.kind), !!m.all)) this.sync(); }
+    else if (m.t === 'rep' && this.phase === 'city' && !this.paused()) {
+      // one click starts one repetition; clicks during a repetition do nothing
+      const f = this.fight.f[i], kind = String(m.kind);
+      if (f?.inside === 'train' && !p.session && Object.hasOwn(TRAIN, kind) && p.l.train[kind] < REPS.length && canTrain(p.l.body, kind))
+        p.session = { kind, left: REP_TIME * 0.85 }; // a little slack for network jitter
+    }
+    else if (m.t === 'bow') this.fight?.toggleBow(i);
+    else if (m.t === 'drink' && this.phase === 'arena' && !this.paused()) { this.fight.drink(i); this.sync(); }
+    else if (m.t === 'buy' && this.phase === 'city') { if (this.buy(i, String(m.shop), String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
+    else if (m.t === 'sell' && this.phase === 'city') { if (this.sell(i, String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
+    else if (m.t === 'rematch' && this.phase === 'over') { this.champion = null; for (const q of this.players) q.l = fresh(); this.city(); }
+  }
+
+  // The server counts the swings: one per MINE_TIME, only inside the cave and only with an arm.
+  mine(p, i, level, id) {
+    if (!Number.isInteger(level) || !CAVE_LEVELS[level]) return;
+    const rock = p.cave?.[level].find(o => o.id === id);
+    if (this.fight.f[i].inside !== 'cave' || !rock || !(p.l.body.armL || p.l.body.armR)) return;
+    if (this.tick - p.mineTick < MINE_TIME * 60 * 0.85) return;
+    p.mineTick = this.tick;
+    if (--rock.hp <= 0) { p.cave[level].splice(p.cave[level].indexOf(rock), 1); p.l.ores[rock.kind]++; this.sync(); }
+    this.send(p, { t: 'cave', levels: p.cave });
+  }
+
+  sellOre(i, kind, all) {
+    const p = this.players[i].l, shop = SHOPS.find(s => s.id === 'sell');
+    if (!Object.hasOwn(ORES, kind) || !p.ores[kind] || Math.abs(this.fight.f[i].root.getPosition().x * 50 - shop.x) > 125) return false;
+    const n = all ? p.ores[kind] : 1;
+    p.ores[kind] -= n; p.money += n * ORES[kind].price; return true;
+  }
+
+  buy(i, shop, item, side) {
+    const p = this.players[i].l, def = SHOPS.find(s => s.id === shop), f = this.fight.f[i];
+    if (!def || Math.abs(f.root.getPosition().x * 50 - def.x) > 110) return false; // must be standing at the shop
+    const pay = price => p.money >= price && ((p.money -= price), true);
+    const own = (o, k) => Object.hasOwn(o, k);
+    const arm = 'arm' + side, leg = 'leg' + side;
+    if (own(STOCK, shop)) {
+      if (!Object.values(STOCK[shop]).flat().includes(item)) return false;
+      if (item === 'bow') { if (p.bow || !pay(BOW.price)) return false; p.bow = true; p.arrows += BOW.arrows; }
+      else if (item === 'arrows') { if (!pay(ARROWS.price)) return false; p.arrows += ARROWS.count; }
+      else if (own(POTIONS, item)) { if (!pay(POTIONS[item].price)) return false; if (item === 'mana') p.mana += 10; else p.potions[item]++; }
+      else if (own(ARMOR, item)) {
+        const a = ARMOR[item]; if ((a.ore || 0) > p.ores.blue || !pay(a.price)) return false;
+        p.ores.blue -= a.ore || 0;
+        p.armor[ARMOR_KEY(item, side)] = { type: item, parts: a.sided ? [arm] : a.parts, dur: a.durability };
+      } else {
+        const w = WEAPONS[item]; if (!p.body[arm] || !pay(w.price)) return false;
+        p.weapons[arm] = { type: item, dur: w.durability }; if (w.magic) p.mana += 12;
+      }
+    } else if (shop === 'train') {
+      return false; // training is free and goes through the 'train' message
+    } else if (shop !== 'body') {
+      return false;
+    } else {
+      const [kind, variant] = item.split(':');
+      if (!own(BODY, kind) || !own(BODY[kind], variant) || !BODY[kind][variant].price) return false;
+      const part = kind === 'torso' ? 'torso' : kind + side;
+      if (p.body[part] === variant || !pay(BODY[kind][variant].price)) return false;
+      p.body[part] = variant;
+    }
+    this.fight = this.rebuildCity(); return true;
+  }
+  // Sell back at half price, less for worn items.
+  sell(i, item, side) {
+    const p = this.players[i].l, f = this.fight.f[i], x = f.root.getPosition().x * 50;
+    const near = SHOPS.find(s => Object.hasOwn(STOCK, s.id) && Math.abs(x - s.x) <= 125 && Object.values(STOCK[s.id]).flat().includes(item));
+    if (!near) return false;
+    if (item === 'bow') { if (!p.bow) return false; p.bow = false; p.money += Math.floor(BOW.price / 2); }
+    else if (p.weapons['arm' + side]?.type === item) {
+      const w = p.weapons['arm' + side]; p.money += Math.floor(WEAPONS[item].price / 2 * w.dur / WEAPONS[item].durability); p.weapons['arm' + side] = null;
+    } else {
+      const key = Object.hasOwn(ARMOR, item) && ARMOR_KEY(item, side);
+      const a = key && p.armor[key]; if (!a || a.type !== item) return false;
+      p.money += Math.floor(ARMOR[item].price / 2 * a.dur / ARMOR[item].durability); delete p.armor[key];
+    }
+    this.fight = this.rebuildCity(); return true;
+  }
+  rebuildCity() { // apply new gear immediately, keeping positions
+    const old = this.fight, next = new Fight(this.players.map(p => p.l), { combat: false });
+    next.f.forEach((f, i) => { next.moveTo(f, old.f[i].root.getPosition()); f.keys = old.f[i].keys; f.aim = old.f[i].aim; f.inside = old.f[i].inside; if (f.arms[old.f[i].active]) f.active = old.f[i].active; if (old.f[i].bow && f.l.bow) next.setBow(f, true); });
+    return next;
+  }
+
+  update() {
+    if (this.players.length && this.players.every(p => !p.ws && Date.now() - p.gone > 30000)) { clearInterval(this.loop); return this.onEmpty(); }
+    if (this.phase === 'lobby') return;
+    // forfeit after 30 s without reconnecting
+    const gone = this.players.findIndex(p => !p.ws && Date.now() - p.gone > 30000);
+    if (gone >= 0 && this.phase !== 'over') { this.champion = 1 - gone; this.phase = 'over'; this.sync(); }
+    if (this.paused() || this.phase === 'over') return;
+    const dt = 1 / 60; this.tick++;
+    if (this.phase === 'result') { this.fight.step(); if ((this.timer -= dt) <= 0) this.city(); }
+    else {
+      this.fight.step();
+      if (this.phase === 'city') {
+        this.players.forEach((p, i) => {
+          if (!p.session) return;
+          if (this.fight.f[i].inside !== 'train') p.session = null; // walked out mid-rep
+          else if ((p.session.left -= dt) <= 0) {
+            const k = p.session.kind; p.session = null; // only a finished rep counts
+            if (++p.l.reps[k] >= REPS[p.l.train[k]]) {
+              p.l.reps[k] = 0; p.l.train[k]++; p.l.vigor = p.l.train.abs * 20;
+              this.fight = this.rebuildCity();
+            }
+            this.sync();
+          }
+        });
+        this.timer -= dt; if (this.timer <= 0) return this.arena(); }
+      else { const w = this.fight.winner(); if (w !== null) return this.end(w); }
+    }
+    const ev = this.fight.events.splice(0);
+    if (this.phase === 'arena' || this.tick % 2 === 0 || ev.length) this.all({ t: 'snap', f: this.fight.snapshot(), ev, db: this.fight.debrisList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50), Math.atan2(a.vy, a.vx), a.magic ? 1 : 0]) });
+    if (this.tick % 30 === 0 || ev.some(e => e.s !== 'drink')) this.sync();
+  }
+}

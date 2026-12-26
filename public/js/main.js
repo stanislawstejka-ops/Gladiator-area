@@ -1,0 +1,403 @@
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, CAVE, CAVE_LEVELS } from '/shared/data.js';
+import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, sign, art } from './render.js';
+import { url } from './sprites.js';
+import { play, unlock } from './audio.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+let ws, you = 0, code = '', state = null, snaps = [], fx = [], shop = null, retry;
+let fire = false, cam = 0;
+const keys = {}, mouse = { x: 600, y: 300 };
+const send = m => ws?.readyState === 1 && ws.send(JSON.stringify(m));
+const DELAY = 55; // interpolation delay in ms
+
+function connect(join) {
+  unlock(); clearTimeout(retry);
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`);
+  ws.onopen = () => send({ t: 'join', code: join, token: sessionStorage.getItem('token-' + join) });
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'joined') { you = m.you; code = m.code; sessionStorage.setItem('token-' + code, m.token); sessionStorage.setItem('room', code);
+      $('menu').innerHTML = `<h2>Room ${code}</h2><p>Send this code (or this page's link) to your rival.</p><p>Waiting for player 2…</p>`;
+      history.replaceState(null, '', '?room=' + code); }
+    else if (m.t === 'error') { $('msg').textContent = m.msg; code = ''; ws.onclose = null; ws.close(); }
+    else if (m.t === 'state') { if (state?.phase !== m.phase) { snaps = []; shop = null; door = null; training = null; drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); } state = m; ui(); }
+    else if (m.t === 'cave') cave = m.levels;
+    else if (m.t === 'snap') {
+      snaps.push({ at: performance.now(), f: m.f, ar: m.ar, db: m.db }); if (snaps.length > 20) snaps.shift();
+      for (const e of m.ev) { play(e.s); fx.push({ ...e, at: performance.now() }); if (e.blood) bleed(e.x, e.y, 4 + e.d / 2); if (e.s === 'lost') bleed(e.x, e.y, 40); }
+    }
+  };
+  ws.onclose = () => { if (code) retry = setTimeout(() => connect(code), 1000); };
+}
+$('create').onclick = () => connect('');
+$('join').onclick = () => $('code').value.trim() && connect($('code').value.trim().toUpperCase());
+const invited = new URLSearchParams(location.search).get('room');
+if (invited) { $('code').value = invited; if (sessionStorage.getItem('token-' + invited)) connect(invited); }
+
+// ---- input ----
+const MAP = { KeyA: 'a', KeyD: 'd', KeyS: 's', KeyW: 'up', Space: 'w', ShiftLeft: 'run', ShiftRight: 'run' };
+const sendInput = () => send({ t: 'input', keys, fire, x: mouse.x + (state?.phase === 'city' ? cam : 0), y: mouse.y });
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space' && (state?.phase === 'city' || state?.phase === 'arena')) e.preventDefault(); // Space jumps, it must not press buttons
+  if (MAP[e.code]) { keys[MAP[e.code]] = true; if (!door) sendInput(); }
+  if (e.repeat) return;
+  if (e.code === 'KeyX') send({ t: 'swap' });
+  if (e.code === 'KeyF') send({ t: 'bow' });
+  if (e.code === 'KeyQ') send({ t: 'drink' });
+  if (e.code === 'Space' && training) { e.preventDefault(); doRep(); }
+  else if (e.code === 'Space' && inCave()) { e.preventDefault(); mineSwing(false); }
+  if (e.code === 'KeyE') {
+    if (training) stopTraining();
+    else if (!door) enter(nearShop());
+    else if (door.shop.id === 'cave') { if (caveLevel === 0 && !climb && room.x < 150) leave(); }
+    else if (shop) { shop = null; ui(); }
+    else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
+    else if (room.x > EXIT) leave();
+  }
+  if (e.code === 'Escape' && door) { if (training) stopTraining(); else if (shop) { shop = null; ui(); } else leave(); }
+});
+addEventListener('keyup', e => { if (MAP[e.code]) { keys[MAP[e.code]] = false; if (!door) sendInput(); } });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; fire = false; sendInput(); });
+function point(e) { const r = canvas.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * WORLD.w / r.width; mouse.y = (e.clientY - r.top) * WORLD.h / r.height; }
+let lastSent = 0;
+addEventListener('mousemove', e => { point(e); const now = performance.now(); if (!door && now - lastSent > 15 && (state?.phase === 'city' || state?.phase === 'arena')) { lastSent = now; sendInput(); } });
+addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (training) doRep(); else if (inCave()) mineSwing(true); else if (!door) { fire = true; sendInput(); } });
+addEventListener('pointerup', () => { if (fire) { fire = false; sendInput(); } });
+setInterval(() => !door && (state?.phase === 'city' || state?.phase === 'arena') && sendInput(), 33);
+
+// ---- walking into a house: walk to the door, fade, interior ----
+let door = null, leaving = 0;
+function enter(s) {
+  training = null;
+  if (!s) return;
+  const me = snaps.at(-1).f[you];
+  door = { shop: s, at: performance.now(), from: me.x };
+  room = { x: 790, dir: -1, t: 0 }; training = null;
+  if (s.id === 'cave') { room = { x: 130, dir: 1, t: 0 }; caveLevel = 0; climb = null; camY = 0; cave = null; }
+  for (const k in keys) keys[k] = false; sendInput();
+  send({ t: 'inside', shop: s.id });
+}
+// ---- training: every click is one repetition ----
+function doRep() {
+  const l = state.players[you], now = performance.now(), k = training.kind;
+  if (now - training.rep < REP_TIME * 1000 || l.train[k] >= REPS.length) return;
+  training.rep = now; send({ t: 'rep', kind: k });
+}
+function stopTraining() { training = null; shop = door.shop; ui(); } // back to the list of exercises
+const bar = (l, k) => l.train[k] >= REPS.length ? { pct: 100, text: 'MAX' } : { pct: 100 * l.reps[k] / REPS[l.train[k]], text: `${l.reps[k]} / ${REPS[l.train[k]]} reps` };
+$('rep').addEventListener('pointerdown', e => { e.preventDefault(); unlock(); if (training) doRep(); });
+$('stop').onclick = () => stopTraining();
+// The big button shows how many repetitions you have actually finished.
+function repHud() {
+  $('workout').hidden = !training;
+  if (!training) return;
+  const l = state.players[you], k = training.kind, b = bar(l, k);
+  if (l.train[k] > training.level) { training.level = l.train[k]; training.up = performance.now(); play('drink'); }
+  $('rep').querySelector('i').style.width = b.pct + '%';
+  $('rep').querySelector('span').textContent = l.train[k] >= REPS.length ? 'MAX LEVEL' : `CLICK!  ${b.text}`;
+}
+function leave() { door = null; shop = null; training = null; for (const k in keys) keys[k] = false; leaving = performance.now(); send({ t: 'inside', shop: null }); ui(); }
+// inside a house you appear across the room from the keeper and walk over to talk
+let room = { x: 790, dir: -1, t: 0 }, training = null;
+const EXIT = 830;
+const nearGuy = () => inRoom() && !training && door.shop.id !== 'cave' && Math.abs(room.x - door.shop.talk) < 90;
+const inRoom = () => door && performance.now() - door.at > 1100;
+
+// ---- cave: climb down the ladders and swing the pickaxe at any ore within reach ----
+let cave = null, caveLevel = 0, climb = null, camY = 0, swing = -1e9, aimed = null;
+const inCave = () => inRoom() && door.shop.id === 'cave';
+const toolArm = arms => arms.armR ? 'armR' : arms.armL ? 'armL' : null;
+const floorOf = level => CAVE.top + level * CAVE.gap;
+const REACH = 120, CLIMB_TIME = 650, CAVE_SCALE = 1.35;
+const oreY = o => floorOf(caveLevel) - o.y;
+// The ore under the mouse wins; otherwise the closest one in front of you.
+function target(useMouse) {
+  const ores = cave?.[caveLevel] || [];
+  const hover = useMouse && ores.find(o => Math.hypot(o.x - mouse.x, oreY(o) - (mouse.y + camY)) < 30);
+  if (hover) return Math.abs(hover.x - room.x) <= REACH ? hover : null;
+  const dist = o => Math.hypot(o.x - (room.x + room.dir * 55), o.y - 60);
+  return ores.filter(o => Math.abs(o.x - room.x) <= REACH).sort((a, b) => dist(a) - dist(b))[0] || null;
+}
+function mineSwing(useMouse) {
+  const now = performance.now(), me = snaps.at(-1)?.f[you];
+  if (climb || now - swing < MINE_TIME * 1000 || !me || !toolArm(me.arms)) return;
+  const rock = target(useMouse);
+  swing = now; aimed = rock;
+  if (rock) { if (Math.abs(rock.x - room.x) > 8) room.dir = Math.sign(rock.x - room.x); send({ t: 'mine', level: caveLevel, id: rock.id }); play('metal'); }
+}
+function startClimb() {
+  if (climb || shop) return;
+  const at = x => Math.abs(room.x - x) < 45;
+  const to = keys.s && caveLevel < CAVE_LEVELS.length - 1 && at(CAVE.ladderX(caveLevel)) ? caveLevel + 1
+    : keys.up && caveLevel > 0 && at(CAVE.ladderX(caveLevel - 1)) ? caveLevel - 1 : null;
+  if (to !== null) climb = { to, at: performance.now(), x: CAVE.ladderX(Math.min(to, caveLevel)) };
+}
+function caveFrame(t, me, dir, dt) {
+  const l = state.players[you];
+  startClimb();
+  let feet = floorOf(caveLevel), p = 0;
+  if (climb) {
+    p = Math.min(1, (t - climb.at) / CLIMB_TIME); room.x = climb.x;
+    feet = lerp(floorOf(caveLevel), floorOf(climb.to), p);
+    if (p === 1) { caveLevel = climb.to; climb = null; }
+  }
+  const want = Math.max(0, Math.min(CAVE_H - WORLD.h, feet - 390));
+  camY = Math.round(camY + (want - camY) * Math.min(1, dt * 10));
+  drawCave(ctx, camY);
+  const rock = !climb && target(true);
+  for (let i = 0; i < CAVE_LEVELS.length; i++) {
+    const y = floorOf(i) - camY;
+    if (y > -20 && y - CAVE.open < WORLD.h) for (const o of cave?.[i] || []) drawOre(ctx, o, y, i === caveLevel && rock && o.id === rock.id);
+  }
+  const tool = toolArm(me.arms), sp = Math.min(1, (t - swing) / (MINE_TIME * 1000));
+  // the pickaxe swings towards the ore, high or low
+  const up = aimed && sp < 1 ? Math.atan2(floorOf(caveLevel) - aimed.y - (feet - 80 * CAVE_SCALE), Math.max(20, Math.abs(aimed.x - room.x))) : 0;
+  const a = sp < 1 ? up - 1.5 + sp * 2 : -0.5, mirror = v => room.dir > 0 ? v : Math.PI - v;
+  const arms = Object.fromEntries(Object.keys(me.arms).map(k => [k, climb ? [k === 'armL' ? -1.9 + Math.sin(p * 20) * 0.4 : -1.25 - Math.sin(p * 20) * 0.4, 'fist']
+    : k === tool ? [mirror(a), 'pickaxe'] : [mirror(1.3), 'fist']]));
+  const s = { ...me, x: 0, y: -45, h: 45, f: room.dir, g: true, vx: climb ? 3 : dir * 3, an: climb ? p * 20 : room.x / 26, dead: false, bow: false, act: null, arms };
+  ctx.save(); ctx.translate(room.x, feet - camY); ctx.scale(CAVE_SCALE, CAVE_SCALE); drawFighter(ctx, s, l, you, true); ctx.restore();
+
+  ctx.fillStyle = 'rgba(21,21,31,0.75)'; ctx.fillRect(250, 6, 460, 72);
+  ctx.textAlign = 'center'; ctx.font = 'bold 14px monospace'; ctx.fillStyle = '#f4e3c1';
+  ctx.fillText(tool ? 'Click an ore (or Space) to mine · S / W on ladders' : 'You need an arm to mine', 480, 25);
+  Object.entries(ORES).forEach(([k], i) => {
+    const x = 285 + i * 84, icon = art('ore_' + k);
+    ctx.drawImage(icon, x, 36, icon.width / icon.u, icon.height / icon.u); ctx.textAlign = 'left'; ctx.fillStyle = '#f4e3c1'; ctx.fillText('x' + l.ores[k], x + 30, 58);
+  });
+  if (rock) { ctx.textAlign = 'center'; ctx.fillStyle = '#ffe03a'; ctx.fillText(ORES[rock.kind].name, rock.x, oreY(rock) - camY - 28); }
+  if (caveLevel === 0 && !climb && room.x < 150) ctx.drawImage(sign, 12, CAVE.top - 215 - camY, 160, 36);
+}
+
+// ---- blood ----
+let drops = [];
+const stains = document.createElement('canvas'); stains.width = WORLD.w; stains.height = WORLD.h;
+function bleed(x, y, n, spread = 4) {
+  for (let i = 0; i < n; i++) drops.push({ x, y, vx: (Math.random() - 0.5) * spread, vy: -Math.random() * spread, size: 2 + (Math.random() * 3 | 0), img: Math.random() < 0.15 ? 'blood1' : null });
+}
+function blood(f, db) {
+  // stumps and severed limbs keep bleeding
+  if (state.phase === 'arena' || state.phase === 'result') {
+    for (const s of f) for (const part of ['armL', 'armR', 'legL', 'legR'])
+      if (!(s.parts[part] > 0) && Math.random() < 0.3) bleed(s.x + (part.endsWith('L') ? -18 : 18), s.y + (part.startsWith('arm') ? -34 : 4), 1, 2.5);
+    for (const d of db) if (Math.random() < 0.08) bleed(d.x, d.y, 1, 1);
+  }
+  ctx.drawImage(stains, 0, 0);
+  const paint = stains.getContext('2d'); paint.fillStyle = '#9c2f45';
+  drops = drops.filter(p => {
+    p.vy += 0.25; p.x += p.vx; p.y += p.vy;
+    if (p.y >= WORLD.ground + (p.size * 3) % 8 - 4) { paint.fillRect(p.x - p.size, p.y - 1, p.size * 3, 3); return false; }
+    if (p.img) ctx.drawImage(art(p.img), p.x, p.y, 8, 12); else { ctx.fillStyle = '#c53a4c'; ctx.fillRect(p.x, p.y, p.size, p.size); }
+    return true;
+  });
+}
+
+const nearShop = () => { const me = snaps.at(-1)?.f[you]; return state?.phase === 'city' && me ? SHOPS.find(s => Math.abs(me.x - s.x) < 90) || null : null; };
+
+// ---- shop ----
+const coin = n => `<span class="price"><img src="${url('ui_coin')}" alt="gold">${n}</span>`;
+let page = 0, tab = 0, hand = 'R', shopKey = '';
+function ware(id) {
+  if (id === 'bow') return { id, name: 'Bow', price: BOW.price, icon: 'bow0', info: `two hands (F)<br>${BOW.arrows} arrows` };
+  if (id === 'arrows') return { id, name: ARROWS.name, price: ARROWS.price, icon: 'arrow', info: 'ammo for the bow', nosell: true };
+  if (POTIONS[id]) return { id, ...POTIONS[id], nosell: true };
+  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, info: `blocks ${Math.round(a.absorb * 100)}%<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}${a.ore ? '<br>needs blue ore' : ''}` }; }
+  const w = WEAPONS[id];
+  return { id, name: w.name, price: w.price, icon: /axe|staff/.test(id) ? id : null,
+    info: w.magic ? `magic ${w.magic}<br>click to cast<br>12 charges` : `dmg ${w.damage} · wt ${w.weight}<br>str ${w.strength} · dur ${w.durability}` };
+}
+function owned(it, l) {
+  if (it.id === 'bow') return l.bow;
+  if (it.armor) return l.armor[ARMOR_KEY(it.id, hand)]?.type === it.id;
+  return l.weapons['arm' + hand]?.type === it.id;
+}
+function itemShop(s, l) {
+  const tabs = Object.keys(STOCK[s.id]), all = STOCK[s.id][tabs[tab]].map(ware), pages = Math.ceil(all.length / 3);
+  return `<div class="nav">${tabs.map((t, i) => `<button data-tab="${i}" ${i === tab ? 'class="on"' : ''}>${t}</button>`).join('')}${coin(l.money)}</div>
+    <div class="magma">` + all.slice(page * 3, page * 3 + 3).map((it, n) => `<div class="slot s${n}">` +
+      (it.icon ? `<img class="icon" src="${url(it.icon)}" alt="">` : `<b>${it.name}</b>`) + `</div>
+      <div class="card s${n}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
+      <button class="img" data-id="${it.id}" data-side="arm${hand}" ${l.money < it.price || (it.ore || 0) > l.ores.blue || (it.id === 'bow' && l.bow) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>
+      ${!it.nosell && owned(it, l) ? `<button class="img" data-sell="${it.id}" data-side="arm${hand}"><img src="${url('ui_sell')}" alt="Sell"></button>` : ''}</div>`).join('') +
+    `</div><div class="nav"><button data-page="${(page + pages - 1) % pages}">&lt;</button><button data-hand>Hand: ${hand === 'L' ? 'Left' : 'Right'}</button><small>${page + 1}/${pages}</small><button data-close>Close (E)</button><button data-page="${(page + 1) % pages}">&gt;</button></div>`;
+}
+function items(s) {
+  const row = (label, price, id, sides) => ({ label, price, id, sides });
+  return Object.entries(BODY).flatMap(([kind, v]) => Object.entries(v).filter(([, d]) => d.price).map(([k, d]) => row(`${d.name} · hp ${d.hp} · str ${d.str}`, d.price, `${kind}:${k}`, kind === 'torso' ? null : kind)));
+}
+function trainHtml(l) {
+  return `<h2>Training (free)</h2>` + Object.entries(TRAIN).map(([k, x]) => {
+    const b = bar(l, k), ok = canTrain(l.body, k) && l.train[k] < REPS.length;
+    return `<button class="ex" data-train="${k}" ${ok ? '' : 'disabled'}><i style="width:${b.pct}%"></i>` +
+      `<span><b>${x.name}</b> · level ${l.train[k]}/${REPS.length}<br><small>${x.gain} · ${canTrain(l.body, k) ? b.text : 'limb missing'}</small></span></button>`;
+  }).join('') + '<button data-close>Close (E)</button>';
+}
+function sellHtml(l) {
+  return `<h2>Sell ores ${coin(l.money)}</h2>` + Object.entries(ORES).map(([k, o]) =>
+    `<div class="row"><span class="ore"><img src="${url('ore_' + k)}" alt="">${o.name} x${l.ores[k]} · ${o.price} each</span><span>` +
+    `<button class="go" data-ore="${k}" ${l.ores[k] ? '' : 'disabled'}>Sell 1</button><button class="go" data-ore="${k}" data-all="1" ${l.ores[k] ? '' : 'disabled'}>All</button></span></div>`).join('') +
+    '<p><small>Keep blue ore if you want diamond armor.</small></p><button data-close>Close (E)</button>';
+}
+function drawShop() {
+  const el = $('shop'), me = state?.players[you];
+  if (state?.phase !== 'city') { shop = null; door = null; }
+  el.hidden = !shop; if (!shop) { shopKey = ''; return; }
+  const key = JSON.stringify([shop.id, me.money, me.weapons, me.armor, me.bow, me.train, me.reps, me.body, me.ores, page, tab, hand]);
+  if (key === shopKey) return; shopKey = key;
+  const stock = !!STOCK[shop.id];
+  el.className = 'panel' + (stock ? ' smith' : '');
+  el.innerHTML = stock ? itemShop(shop, me) : shop.id === 'train' ? trainHtml(me) : shop.id === 'sell' ? sellHtml(me) :
+    `<h2>${shop.name} ${coin(me.money)}</h2>` +
+    items(shop).map(it => `<div class="row"><span>${it.label} ${coin(it.price)}</span><span>` +
+      (it.sides ? ['L', 'R'].map(x => `<button class="go" data-id="${it.id}" data-side="${it.sides}${x}" ${me.money < it.price ? 'disabled' : ''}>${x}</button>`).join('')
+        : `<button class="go" data-id="${it.id}" ${me.money < it.price ? 'disabled' : ''}>Buy</button>`) + '</span></div>').join('') + '<button data-close>Close (E)</button>';
+}
+$('shop').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if ('close' in b.dataset) { shop = null; return ui(); }
+  if (b.dataset.train) { const k = b.dataset.train; training = { kind: k, rep: -1e9, level: state.players[you].train[k], up: -1e9 }; shop = null; b.blur(); return ui(); }
+  if (b.dataset.ore) send({ t: 'sellore', kind: b.dataset.ore, all: !!b.dataset.all });
+  else if ('page' in b.dataset) page = +b.dataset.page;
+  else if ('tab' in b.dataset) { tab = +b.dataset.tab; page = 0; }
+  else if ('hand' in b.dataset) hand = hand === 'L' ? 'R' : 'L';
+  else if (b.dataset.sell) send({ t: 'sell', item: b.dataset.sell, side: b.dataset.side });
+  else send({ t: 'buy', shop: shop.id, item: b.dataset.id, side: b.dataset.side });
+  b.blur(); ui();
+};
+
+// ---- HUD ----
+function ui() {
+  if (!state) return;
+  const over = state.phase === 'over', menu = $('menu');
+  menu.hidden = !(state.phase === 'lobby' || over);
+  if (over && !menu.dataset.over) { menu.dataset.over = 1; menu.innerHTML = `<h1>${state.champion === you ? 'Victory!' : 'Defeat'}</h1><p>Final score ${state.players[you].score} : ${state.players[1 - you]?.score}</p><button id="again">Rematch</button>`; $('again').onclick = () => send({ t: 'rematch' }); }
+  if (!over) delete menu.dataset.over;
+  drawShop(); hud();
+}
+function hud() {
+  if (!state || state.players.length < 2) return;
+  const snap = snaps.at(-1)?.f;
+  const card = i => {
+    const l = state.players[i], s = snap?.[i];
+    const parts = PARTS.map(p => {
+      const d = l.body[p] && BODY[p.replace(/[LR]$/, '')][l.body[p]];
+      const max = d ? d.hp + (p === 'torso' ? l.vigor : 0) : 0, hp = s ? s.parts[p] : max;
+      const pct = max ? Math.round(100 * hp / max) : 0;
+      return `<span style="color:${pct > 60 ? '#8fde5d' : pct > 25 ? '#f2c14e' : '#ea5648'}">${PART_NAMES[p]} ${pct ? pct + '%' : 'LOST'}</span>`;
+    }).join('');
+    const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${WEAPONS[w.type].name} ${Math.ceil(w.dur)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
+    const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
+    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${l.bow ? ' · arrows ' + l.arrows : ''}
+      <div class="bar"><i style="width:${s ? 100 * s.hp / s.max : 100}%"></i></div>
+      <div class="parts">${parts}</div>${hand('armL')} | ${hand('armR')}<br>${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div>`;
+  };
+  const mid = state.paused ? 'Rival disconnected…' : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
+  $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
+}
+setInterval(hud, 200);
+
+// ---- render with snapshot interpolation ----
+const lerp = (a, b, t) => a + (b - a) * t;
+function sample() {
+  const t = performance.now() - DELAY;
+  let i = snaps.length - 1; while (i > 0 && snaps[i - 1].at >= t) i--;
+  const b = snaps[i], a = snaps[i - 1] || b;
+  if (!b) return null;
+  const k = b.at === a.at ? 1 : Math.max(0, Math.min(1, (t - a.at) / (b.at - a.at)));
+  return b.f.map((n, j) => {
+    const o = a.f[j];
+    const arms = Object.fromEntries(Object.entries(n.arms).map(([s, [ang, w]]) => [s, [o.arms[s] ? lerp(o.arms[s][0], ang, k) : ang, w]]));
+    return { ...n, x: lerp(o.x, n.x, k), y: lerp(o.y, n.y, k), an: lerp(o.an, n.an, k), arms };
+  });
+}
+// Your own arm follows the mouse immediately; the server still decides what it hits.
+let own = null;
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
+function predictArm(s, t) {
+  const side = s.act, server = snaps.at(-1).f[you].arms[side];
+  if (!server || s.dead || s.bow || state.phase === 'result') { own = null; return s; }
+  const l = state.players[you], def = WEAPONS[server[1]] || WEAPONS.fist, kind = l.body[side] || 'flesh';
+  const strength = BODY.arm[kind].str + (l.train[side] + l.train.chest / 2) * 2;
+  const max = def.speed * (def.strength ? Math.min(1, strength / def.strength) : 1);
+  const target = Math.atan2(mouse.y - (s.y - 35), mouse.x + (state.phase === 'city' ? cam : 0) - (s.x + (side === 'armL' ? -18 : 18)));
+  if (!own || own.side !== side) own = { side, a: server[0], t };
+  const dt = Math.min(0.05, (t - own.t) / 1000); own.t = t;
+  own.a += Math.max(-max, Math.min(max, wrapAngle(target - own.a) * 30)) * dt;
+  const off = wrapAngle(own.a - server[0]); // never stray far from the real arm (it may be blocked)
+  if (Math.abs(off) > 1.6) own.a = server[0] + Math.sign(off) * 1.6;
+  return { ...s, arms: { ...s.arms, [side]: [own.a, server[1]] } };
+}
+function frame() {
+  if (state) repHud();
+  const f = state && sample(), t = performance.now();
+  if (inRoom()) {
+    if (door.shop.id !== 'cave') drawInterior(ctx, door.shop);
+    const dt = Math.min(0.05, (t - (room.t || t)) / 1000); room.t = t;
+    const dir = shop || training || (door.shop.id === 'cave' && climb) ? 0 : (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+    const [lo, hi] = door.shop.id !== 'cave' ? [door.shop.talk - 60, 900] : [40, 920];
+    room.x = Math.max(lo, Math.min(hi, room.x + dir * (keys.run ? 420 : 280) * dt));
+    if (dir) room.dir = dir;
+    if (f) {
+      const l = state.players[you];
+      if (door.shop.id === 'cave') caveFrame(t, f[you], dir, dt);
+      else if (training) {
+        const p = Math.min(1, (t - training.rep) / (REP_TIME * 1000));
+        drawExercise(ctx, training.kind, p < 1 ? p : 0, l, f[you], 560, 478);
+        ctx.textAlign = 'center'; ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 20px monospace'; ctx.fillText(TRAIN[training.kind].name, 480, 60);
+        if (t - training.up < 1500) { ctx.fillStyle = '#ffe03a'; ctx.font = 'bold 40px monospace'; ctx.fillText('LEVEL UP!', 480, 130); }
+      } else {
+        const me = { ...f[you], x: 0, y: -45, h: 45, f: room.dir, g: true, vx: dir * 3, an: room.x / 26, dead: false, bow: false,
+          arms: Object.fromEntries(Object.entries(f[you].arms).map(([k, v]) => [k, [room.dir > 0 ? 1.2 : 1.9, v[1]]])) };
+        ctx.save(); ctx.translate(room.x, 478); ctx.scale(2, 2); drawFighter(ctx, me, l, you, true); ctx.restore();
+        if (!shop && (nearGuy() || room.x > EXIT)) ctx.drawImage(sign, Math.min(770, room.x - 80), 190, 160, 36);
+        if (!shop && !nearGuy() && room.x <= EXIT) { ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 15px monospace';
+          ctx.fillText(door.shop.id === 'train' ? 'Walk to the equipment' : door.shop.id === 'body' || door.shop.id === 'sell' ? 'Walk to the counter' : 'Walk to the keeper', 480, 40); }
+      }
+    }
+  } else {
+    const city = !state || state.phase === 'lobby' || state.phase === 'city';
+    if (city && f) cam = Math.max(0, Math.min(CITY.w - WORLD.w, (door ? door.shop.x : f[you].x) - WORLD.w / 2));
+    else if (!city) cam = 0;
+    drawScene(ctx, city ? 'city' : 'arena', city ? cam : 0);
+    if (f) {
+      const snap = snaps.at(-1);
+      ctx.save(); ctx.translate(city ? -cam : 0, 0);
+      if (!city) { blood(f, snap.db || []); for (const d of snap.db || []) drawDebris(ctx, d); }
+      for (const i of [1 - you, you]) {
+        let s = f[i];
+        if (i === you && door) { // walking to the door
+          const k = Math.min(1, (t - door.at) / 700);
+          s = { ...s, x: lerp(door.from, door.shop.x, k), vx: k < 1 ? Math.sign(door.shop.x - door.from) * 3 : 0, an: t / 110 };
+          ctx.globalAlpha = 1 - Math.max(0, (t - door.at - 600) / 400);
+        } else if (s.inside) continue;
+        else if (i === you) s = predictArm(s, t);
+        drawFighter(ctx, s, state.players[i], i, i === you); ctx.globalAlpha = 1;
+      }
+      const other = f[1 - you];
+      if (other.inside) { const s = SHOPS.find(s => s.id === other.inside); ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText('Rival is inside', s.x, 295); }
+      const near = !door && nearShop();
+      if (near) ctx.drawImage(sign, near.x - 80, 210, 160, 36);
+      for (const [x, y, a, magic] of snap.ar || []) (magic ? drawOrb : drawArrow)(ctx, x, y, a);
+      ctx.restore();
+      if (city && other.x - cam < 0 || city && other.x - cam > WORLD.w) { ctx.fillStyle = '#4b5bab'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(other.x < cam ? '◀ RIVAL' : 'RIVAL ▶', other.x < cam ? 60 : 900, 40); }
+    }
+  }
+  // fade to black while going through the door
+  const dt = door ? t - door.at : Infinity, out = t - leaving;
+  const dark = dt < 1100 ? Math.max(0, (dt - 700) / 400) : dt < 1500 ? 1 - (dt - 1100) / 400 : out < 400 ? 1 - out / 400 : 0;
+  if (dark > 0) { ctx.fillStyle = `rgba(0,0,0,${dark})`; ctx.fillRect(0, 0, WORLD.w, WORLD.h); }
+  const now = performance.now();
+  fx = fx.filter(e => now - e.at < 700);
+  for (const e of fx) {
+    const age = (now - e.at) / 700;
+    ctx.globalAlpha = 1 - age; ctx.fillStyle = '#fff';
+    if (e.s === 'splash') ctx.drawImage(art('splash'), e.x - 30, e.y - 24, 60, 48);
+    else if (!e.blood) for (let i = 0; i < 6; i++) ctx.fillRect(e.x + Math.cos(i) * age * 40, e.y + Math.sin(i * 2) * age * 40, 4, 4);
+    if (e.d || e.part) { ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillStyle = '#b9413f'; ctx.fillText(e.part ? `${PART_NAMES[e.part]} LOST!` : '-' + e.d, e.x, e.y - 20 - age * 30); }
+    ctx.globalAlpha = 1;
+  }
+  requestAnimationFrame(frame);
+}
+load().then(frame);

@@ -1,0 +1,51 @@
+# Pixel Gladiator Arena
+
+## Run on your computer
+Needs Node 20+.
+
+    npm install
+    npm start        # open http://localhost:3000 in two browser windows
+
+Click "Create room" in one, then open the same address (with ?room=CODE) in the other.
+`npm test` plays a full bot tournament (about 2 minutes).
+
+## Put it on Render
+1. Create a GitHub repository and upload these files (without node_modules).
+2. In Render: New > Web Service > choose the repository.
+3. Build command `npm install`, start command `npm start`.
+4. Send your friend the Render address.
+Free Render services sleep when idle, so the first visit can be slow. Rooms are kept in memory and are lost if the server restarts.
+
+## Controls
+A/D move, Shift run, Space jump, S crouch, mouse moves the active arm, X switches arm,
+F takes out the two-handed bow (hold left click to draw, release to shoot), left click casts when holding a staff, E walks into a building (walk to the keeper and press E to trade; training is free: pick an exercise and click (or press Space) once per repetition) (stand by the building), Q drinks a healing potion.
+
+## Rules I chose (change them in shared/data.js)
+- First to 3 wins takes the match. You get 3 minutes in the town between fights.
+- 160 gold to start, +120 after each fight, +60 extra for the winner.
+- Head or torso at 0, or total health at 0, ends the fight.
+- After 90 s damage doubles; at 150 s the healthier fighter wins.
+- A lost limb stays lost until you buy a new one. Head and torso heal between fights.
+- A player disconnected for 30 s forfeits.
+
+## Cave and ores
+The cave is at the right end of town, next to the Sell Shop. Inside you hold a pickaxe: click an ore near you (or press Space). Ores sit on the floor, walls and ceiling. The cave has 5 levels going down: stand at a ladder and press S to climb down, W to climb up. The deeper you go, the better the ores. New ores appear each town visit. Diamond armor costs coins plus blue ore (chest 3, legs 2, boots 1, shoulder 1). Ore prices are in ORES in shared/data.js.
+
+## Adding art
+All sprites are in one image, public/sheet.png; public/sheet.json says where each one is.
+To change one sprite, put a PNG with its name in public/override (for example public/override/head.png) and restart the game.
+To edit them all as separate files: `python3 tools/sheet.py unpack mysprites`, edit, then `python3 tools/sheet.py pack mysprites`.
+Your originals are in tools/source; `python3 tools/slice.py` re-cuts them into the sheet. These scripts need Pillow. Files in override always win.
+Diamond armor comes from tools/source/armor_blue.png and gem armor from armor_gem.png. On the legs it is painted onto the outline of each walking/crouching pose.
+Body parts are listed in BODY in shared/data.js ("sprite" = file name), and new ones must be added to the sheet with tools/sheet.py.
+Arm art points down, hand at the bottom.
+
+## Still placeholders (drawn in code)
+Sword, hammer, spear, shield, armor, the colosseum, the sand and city ground, and the synthesised sounds.
+
+## Files
+    shared/data.js    weapons, armor, body parts, prices, rules
+    server/world.js   physics, arm control, damage
+    server/match.js   city, shop, tournament, reconnects
+    server/index.js   web server and WebSockets
+    public/js         input, rendering, sound

@@ -1,0 +1,118 @@
+// All tunable game content. Add weapons, armor or body parts here.
+export const WORLD = { w: 960, h: 540, ground: 470, scale: 50 }; // scale = pixels per physics metre
+
+export const WEAPONS = {
+  staff1: { name: 'Frost staff',   weight: 1.6, damage: 7,  durability: 90,  speed: 12, strength: 8, length: 0.8, width: 0.12, price: 110, material: 'wood', magic: 11, grip: 1.0 },
+  staff2: { name: 'Ice staff',     weight: 1.7, damage: 8,  durability: 100, speed: 12, strength: 8, length: 0.8, width: 0.12, price: 160, material: 'wood', magic: 16, grip: 1.0 },
+  staff3: { name: 'Blizzard staff', weight: 1.8, damage: 9, durability: 120, speed: 12, strength: 9, length: 0.85, width: 0.12, price: 220, material: 'wood', magic: 22, grip: 1.0 },
+  fist:   { name: 'Fist',   weight: 0.6, damage: 8,  durability: 9999, speed: 15, strength: 0,  length: 0,    width: 0,    price: 0,   material: 'flesh' },
+  sword:  { name: 'Sword',  weight: 1.5, damage: 16, durability: 120,  speed: 14, strength: 9,  length: 1.1,  width: 0.14, price: 70,  grip: 1.0, material: 'metal' },
+  axe:    { name: 'Axe',    weight: 2.6, damage: 22, durability: 110,  speed: 11, strength: 12, length: 0.95, width: 0.16, price: 90,  grip: 1.0, material: 'metal' },
+  axe_blue:  { name: 'Blue axe',  weight: 2.2, damage: 25, durability: 130, speed: 12, strength: 12, length: 0.95, width: 0.16, price: 140, grip: 1.0, material: 'metal' },
+  axe_skull: { name: 'Skull axe', weight: 3.4, damage: 31, durability: 140, speed: 10, strength: 14, length: 0.95, width: 0.16, price: 190, grip: 1.0, material: 'metal' },
+  hammer: { name: 'Hammer', weight: 4.0, damage: 29, durability: 150,  speed: 9,  strength: 15, length: 1.0,  width: 0.16, price: 120, grip: 1.0, material: 'metal' },
+  spear:  { name: 'Spear',  weight: 1.8, damage: 15, durability: 80,   speed: 12, strength: 9,  length: 1.7,  width: 0.10, price: 80,  grip: 0.25, material: 'wood' },
+  shield: { name: 'Shield', weight: 2.5, damage: 6,  durability: 160,  speed: 10, strength: 10, length: 0.2,  width: 1.0,  price: 60,  grip: 0, material: 'wood' },
+};
+
+// Bow is two-handed and has its own slot (F switches to it).
+export const BOW = { name: 'Bow (two hands)', price: 90, arrows: 10, minDamage: 8, maxDamage: 26, drawTime: 0.9 };
+export const ARROWS = { name: '10 arrows', price: 25, count: 10 };
+
+// slot = what it replaces. parts = body parts it protects.
+const LEGS = ['legL', 'legR'];
+export const ARMOR = {
+  helm_knight:    { name: 'Knight helmet',  slot: 'helmet', parts: ['head'], absorb: 0.55, durability: 70,  price: 80, icon: 'helm_knight' },
+  helm_horned:    { name: 'Horned helmet',  slot: 'helmet', parts: ['head'], absorb: 0.7,  durability: 110, price: 140, icon: 'helm_horned' },
+  helm_wizard:    { name: 'Wizard hat',     slot: 'helmet', parts: ['head'], absorb: 0.2,  durability: 40,  price: 80, icon: 'helm_wizard', magicBoost: 1.3 },
+  leather_chest:  { name: 'Leather tunic',  slot: 'chest',  parts: ['torso'], absorb: 0.3,  durability: 70,  price: 60,  icon: 'leather_vest' },
+  gem_chest:      { name: 'Gem armor',      slot: 'chest',  parts: ['torso'], absorb: 0.5,  durability: 110, price: 120, icon: 'gem_chest' },
+  diamond_chest:  { name: 'Diamond armor',  slot: 'chest',  parts: ['torso'], absorb: 0.65, durability: 160, price: 200, icon: 'diamond_chest', ore: 3 },
+  leather_greaves:{ name: 'Leather greaves',  slot: 'greaves', parts: LEGS, absorb: 0.2,  durability: 60,  price: 40,  icon: 'leather_shinL' },
+  gem_greaves:    { name: 'Gem greaves',    slot: 'greaves', parts: LEGS, absorb: 0.35, durability: 90,  price: 80,  icon: 'gem_legL' },
+  diamond_greaves:{ name: 'Diamond legs',   slot: 'greaves', parts: LEGS, absorb: 0.45, durability: 130, price: 130, icon: 'diamond_legL', ore: 2 },
+  leather_boots:  { name: 'Leather boots',  slot: 'boots', parts: LEGS, absorb: 0.1,  durability: 50,  price: 25, icon: 'leather_bootL' },
+  gem_boots:      { name: 'Gem boots',      slot: 'boots', parts: LEGS, absorb: 0.15, durability: 80,  price: 50, icon: 'gem_bootL' },
+  diamond_boots:  { name: 'Diamond boots',  slot: 'boots', parts: LEGS, absorb: 0.2,  durability: 110, price: 80, icon: 'diamond_bootL', ore: 1 },
+  leather_shoulders: { name: 'Leather shoulder', slot: 'bracers', parts: ['armL', 'armR'], absorb: 0.2,  durability: 50, price: 25, icon: 'leather_sleeveL', sided: true },
+  gem_shoulders:     { name: 'Gem shoulder',     slot: 'bracers', parts: ['armL', 'armR'], absorb: 0.35, durability: 70, price: 45, icon: 'gem_shoulderL', sided: true },
+  diamond_shoulders: { name: 'Diamond shoulder', slot: 'bracers', parts: ['armL', 'armR'], absorb: 0.45, durability: 90, price: 70, icon: 'diamond_shoulderL', sided: true, ore: 1 },
+};
+export const ARMOR_KEY = (id, side) => ARMOR[id].slot + (ARMOR[id].sided ? side : '');
+
+export const PARTS = ['head', 'torso', 'armL', 'armR', 'legL', 'legR'];
+export const PART_NAMES = { head: 'Head', torso: 'Torso', armL: 'Left arm', armR: 'Right arm', legL: 'Left leg', legR: 'Right leg' };
+
+// Body part variants. "sprite" points at public/assets/<sprite>.png
+export const BODY = {
+  arm:   { flesh: { name: 'Arm', hp: 60, str: 10, price: 60, sprite: null },
+           muscle: { name: 'Muscle arm', hp: 75, str: 15, price: 130, sprite: 'arm_muscle' },
+           iron: { name: 'Iron arm', hp: 110, str: 13, price: 160, sprite: 'arm_toned', tint: '#8b93a8' } },
+  leg:   { flesh: { name: 'Leg', hp: 60, str: 10, price: 60, sprite: null },
+           muscle: { name: 'Muscle leg', hp: 80, str: 14, price: 120, sprite: 'leg_muscle' },
+           iron: { name: 'Iron leg', hp: 115, str: 11, price: 140, sprite: null, tint: '#8b93a8' } },
+  torso: { flesh: { name: 'Torso', hp: 120, str: 10, price: 0, sprite: 'torso' },
+           muscle: { name: 'Muscle torso', hp: 160, str: 14, price: 150, sprite: 'torso_muscle' } },
+  head:  { flesh: { name: 'Head', hp: 60, str: 10, price: 0, sprite: 'head' } },
+};
+export const kindOf = p => p.startsWith('arm') ? 'arm' : p.startsWith('leg') ? 'leg' : p;
+
+// The town is wider than the screen; the camera follows you.
+export const CITY = { w: 4200, start: 1550 };
+// bx = building centre, x = its door, scale = screen pixels per art pixel
+export const SHOPS = [
+  { id: 'smith', name: 'Blacksmith', bx: 480,  x: 604,  scale: 4.5, sprite: 'forge', inside: { sprite: 'smith_in', frames: 21, ms: 300, y: 0, wall: '#272736' },     talk: 300 },
+  { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 11,  sprite: 'tent',  banner: 'alchemist', talk: 270 },
+  { id: 'train', name: 'Training',   bx: 2020, x: 2081, scale: 5.5, sprite: 'house', inside: { sprite: 'gym_in', frames: 20, ms: 200, y: -20, wall: '#322947' },     talk: 420 },
+  { id: 'body',  name: 'Body Shop',  bx: 2720, x: 2720, scale: 11,  sprite: 'dark',                       talk: 250 },
+  { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
+  { id: 'cave',  name: 'Cave',       bx: 4003, x: 4105, scale: 3.75, sprite: 'cave',                      talk: 0 },
+];
+// Mining. "hits" = pickaxe swings needed to break the ore, "price" = what the Sell Shop pays.
+export const ORES = {
+  green:  { name: 'Green ore', price: 8,  hits: 3 },
+  yellow: { name: 'Gold ore',  price: 14, hits: 3 },
+  red:    { name: 'Red ore',   price: 22, hits: 4 },
+  pink:   { name: 'Pink ore',  price: 32, hits: 5 },
+  blue:   { name: 'Blue ore',  price: 30, hits: 5 },
+};
+export const noOres = () => Object.fromEntries(Object.keys(ORES).map(k => [k, 0]));
+export const MINE_TIME = 0.4; // seconds per swing
+// The cave goes straight down: level 0 is by the entrance, the deeper the level the better the ores.
+export const CAVE_LEVELS = [
+  { name: 'Upper cave',   count: 11, sure: [],               chance: { green: 75, yellow: 25 } },
+  { name: 'Old tunnels',  count: 11, sure: [],               chance: { green: 35, yellow: 45, red: 20 } },
+  { name: 'Red depths',   count: 11, sure: ['blue'],         chance: { yellow: 30, red: 55, pink: 10, blue: 5 } },
+  { name: 'Crystal hall', count: 11, sure: ['blue', 'blue'], chance: { yellow: 10, red: 40, pink: 35, blue: 15 } },
+  { name: 'The abyss',    count: 12, sure: ['blue', 'blue', 'blue'], chance: { red: 25, pink: 50, blue: 25 } },
+];
+// Cave layout in pixels. Floor of level i is at top + i * gap; ladders swap sides on every level.
+export const CAVE = { top: 300, gap: 250, open: 200, ladderX: i => (i % 2 ? 70 : 890) };
+// Free training. You click out every repetition; enough reps = a new level and a new body shape.
+export const REP_TIME = 0.6;        // seconds one repetition takes
+export const REPS = [8, 12];        // reps needed for level 1, then level 2
+export const TRAIN = {
+  abs:   { name: 'Sit-ups',            gain: 'abs, +20 health' },
+  chest: { name: 'Push-ups',           gain: 'chest, +1 strength in both arms' },
+  armL:  { name: 'Dumbbell, left arm', gain: '+2 left arm strength' },
+  armR:  { name: 'Dumbbell, right arm', gain: '+2 right arm strength' },
+  legs:  { name: 'Deadlift',           gain: 'legs, +2 leg strength' },
+};
+export const untrained = () => Object.fromEntries(Object.keys(TRAIN).map(k => [k, 0]));
+// You need the limbs for the exercise (body = which body parts the player still has).
+export const canTrain = (body, kind) => kind === 'abs' ? true : kind === 'chest' ? !!(body.armL || body.armR)
+  : kind === 'legs' ? !!(body.legL || body.legR) : !!body[kind];
+export const POTIONS = {
+  heal:  { name: 'Healing potion', price: 45, icon: 'pot_heal',  info: 'press Q in arena' },
+  rage:  { name: 'Strength potion', price: 40, icon: 'pot_rage', info: 'next fight: stronger' },
+  speed: { name: 'Speed potion',   price: 35, icon: 'pot_speed', info: 'next fight: faster' },
+  mana:  { name: 'Mana potion',    price: 30, icon: 'pot_mana',  info: '+10 staff charges' },
+};
+// What each shop sells (the body shop and training have their own lists).
+export const STOCK = {
+  smith: { Weapons: ['sword', 'axe', 'axe_blue', 'axe_skull', 'hammer', 'spear', 'shield', 'bow', 'arrows'],
+           Armor: ['helm_knight', 'helm_horned', 'leather_chest', 'gem_chest', 'diamond_chest', 'leather_greaves', 'gem_greaves', 'diamond_greaves',
+                   'leather_boots', 'gem_boots', 'diamond_boots', 'leather_shoulders', 'gem_shoulders', 'diamond_shoulders'] },
+  alch:  { Potions: ['heal', 'rage', 'speed', 'mana'], Magic: ['staff1', 'staff2', 'staff3', 'helm_wizard'] },
+};
+export const RULES = { prep: 180, winsNeeded: 3, maxFights: 5, startMoney: 160, income: 120, winBonus: 60, baseHp: 200, suddenDeath: 90 };

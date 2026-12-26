@@ -1,0 +1,138 @@
+# Cuts the original art (tools/source/*.png) into sprites and packs them into public/sheet.png.
+from PIL import Image, ImageDraw
+import os, tempfile
+import sheet as packer
+here = os.path.dirname(os.path.abspath(__file__))
+src, out = here + '/source', tempfile.mkdtemp()
+packer.unpack(out)  # start from the current sheet, then re-cut over it
+def load(n): return Image.open(f'{src}/{n}.png').convert('RGBA')
+def clear_white(im):
+    w, h = im.size
+    pts = [(x, y) for x in range(0, w, 8) for y in (0, h-1)] + [(x, y) for y in range(0, h, 8) for x in (0, w-1)]
+    for p in pts:
+        r, g, b, a = im.getpixel(p)
+        if a and r > 245 and g > 245 and b > 245: ImageDraw.floodfill(im, p, (0,0,0,0), thresh=12)
+    return im
+def save(im, name, scale=8):
+    im = im.crop(im.getbbox())
+    im = im.resize((round(im.width/scale), round(im.height/scale)), Image.NEAREST)
+    im.save(f'{out}/{name}.png'); print(name, im.size)
+body = clear_white(load('22323'))
+for name, box in dict(head=(196,164,268,232), torso=(188,238,276,352), hips=(188,350,276,392),
+    armL=(144,240,192,378), armR=(276,240,322,378), legL=(156,376,224,482), legR=(236,376,306,482),
+    arm_muscle=(428,236,492,412), arm_toned=(348,244,412,386), leg_muscle=(0,366,72,490),
+    torso_muscle=(46,70,178,154), torso_abs=(286,62,386,122),
+    chest1=(54,166,170,242), abs1=(286,142,386,202)).items():
+    save(body.crop(box), name)
+for name, n in dict(house='22317', forge='22318', dark='22319', tent='22320').items():
+    save(clear_white(load(n)), name)
+for name, n in dict(alchemist='22321').items():
+    save(clear_white(load(n)), name)
+
+def no_white(im):
+    im.putdata([(0,0,0,0) if p[:3] == (255,255,255) else p for p in im.getdata()]); return im
+w = no_white(load('weapons'))
+for name, box in dict(axe=(16,8,128,232), axe_blue=(160,8,272,232), axe_skull=(288,0,408,248), arrow=(432,40,510,228),
+    bow0=(48,252,132,492), bow1=(148,260,298,480), bow2=(320,290,512,466)).items():
+    save(w.crop(box), name)
+legs = no_white(load('legs'))
+cols = [[(72,156),(184,276),(284,380)], [(64,148),(176,276),(276,364)], [(60,148),(156,252),(260,356)]]
+for r, (y0, y1) in enumerate([(32,164),(180,308),(332,460)]):
+    for c, (x0, x1) in enumerate(cols[r]): save(legs.crop((x0,y0,x1,y1)), f'leg{r}_{c}')
+ui = clear_white(load('ui'))
+for name, box in dict(ui_money=(32,56,264,120), ui_coin=(284,52,356,124), ui_interact=(32,168,352,240),
+    ui_sell=(320,256,488,336), ui_buy=(320,360,488,440), ui_panel=(32,288,296,512)).items():
+    save(ui.crop(box), name)
+
+m = load('magic'); bg = m.getpixel((0,0))
+m.putdata([(0,0,0,0) if p == bg else p for p in m.getdata()])
+def cut(im, boxes):
+    for name, box in boxes.items(): save(im.crop(box), name)
+cut(m, dict(pot_rage=(12,28,68,108), pot_heal=(68,28,124,108), pot_mana=(140,20,180,108), pot_speed=(188,28,244,108),
+    blood1=(356,52,396,108), blood2=(396,44,444,108), helm_knight=(36,132,132,284), helm_horned=(140,156,292,296), helm_wizard=(292,148,452,260),
+    orb=(4,324,84,396), orb_fly=(88,324,220,404), splash=(0,412,128,512), staff1=(236,292,324,508), staff2=(332,292,420,508), staff3=(428,284,512,508)))
+ar = no_white(load('armor'))
+cut(ar, dict(leather_chest=(8,52,172,188), leather_thighL=(20,196,76,260), leather_thighR=(92,196,148,260), leather_shinL=(28,268,84,396), leather_shinR=(92,268,148,396), leather_bootL=(4,396,68,452), leather_bootR=(108,396,180,452)))
+db = no_white(load('dumbbells'))
+cut(db, dict(dumbbell=(292,372,508,500), bench=(20,220,292,428)))
+
+for name, n in dict(house='house2', forge='forge2').items(): save(clear_white(load(n)), name)
+# Buy/Sell keep your lettering but get their own colours so they stand out from the panel.
+for name, main, shade in (('ui_buy', (60,163,112,255), (38,110,82,255)), ('ui_sell', (234,86,72,255), (150,50,60,255))):
+    im = Image.open(f'{out}/{name}.png').convert('RGBA')
+    swap = {(67,67,79,255): main, (39,39,54,255): shade}
+    im.putdata([swap.get(p, p) for p in im.getdata()]); im.save(f'{out}/{name}.png')
+
+# ---- sell shop, cave, ores (these sheets already have a transparent background) ----
+for name, n in dict(sellshop='sellshop', cave='cave').items(): save(no_white(load(n)), name)
+sheet = no_white(load('ores')).resize((128, 128), Image.NEAREST)
+save(sheet.crop((0, 44, 128, 128)), 'cavebg', 1)
+# cut each ore out as its own connected shape, so neighbours don't bleed into it
+todo = {(x, y) for x in range(128) for y in range(44) if sheet.getpixel((x, y))[3]}
+shapes_found = []
+while todo:
+    stack = [todo.pop()]; comp = []
+    while stack:
+        x, y = stack.pop(); comp.append((x, y))
+        for q in ((x+1,y), (x-1,y), (x,y+1), (x,y-1)):
+            if q in todo: todo.remove(q); stack.append(q)
+    if len(comp) > 15: shapes_found.append(comp)
+shapes_found.sort(key=min)
+pick, blue, red, green, both = shapes_found
+yellow = [p for p in both if p[0] < 93 or (p[0] < 95 and p[1] < 19)]
+pink = [p for p in both if p not in set(yellow)]
+for name, comp in dict(pickaxe=pick, ore_blue=blue, ore_red=red, ore_green=green, ore_yellow=yellow, ore_pink=pink).items():
+    im = Image.new('RGBA', (128, 44))
+    for p in comp: im.putpixel(p, sheet.getpixel(p))
+    save(im, name, 1)
+
+# Leather tunic and shoulder pieces from the body sheet: keep the leather, drop the skin around it.
+def leather_only(im):
+    skin = lambda p: p[0] > 225 and p[1] > 140
+    im.putdata([(0,0,0,0) if (not p[3] or skin(p) or p[:3] in ((255,255,255), (0,0,0))) else p for p in im.getdata()]); return im
+b2 = load('body2')
+save(leather_only(b2.crop((0, 272, 176, 424))), 'leather_vest')
+save(leather_only(b2.crop((392, 280, 444, 352))), 'leather_sleeveL')
+save(leather_only(b2.crop((444, 280, 500, 352))), 'leather_sleeveR')
+
+# The walking legs had black underpants pixels that stuck out when a leg swung.
+# Paint them skin colour; the hips sprite on top already draws the underpants.
+for r in range(3):
+    for c in range(3):
+        path = f'{out}/leg{r}_{c}.png'; im = Image.open(path).convert('RGBA')
+        colours = [p for p in im.getdata() if p[3] and sum(p[:3]) > 200]
+        skin = max(set(colours), key=colours.count)
+        im.putdata([skin if p[3] and sum(p[:3]) < 60 else p for p in im.getdata()]); im.save(path)
+
+# ---- diamond (blue) and gem (dark) armor, from the two armor sheets ----
+# Each sheet is 128x128 art pixels drawn 8x. Skin and underpants are removed so only the armor stays.
+SKIN = {(255,181,112), (242,166,94), (0,0,0)}
+def piece(sheet, name, box):
+    im = sheet.crop(box)
+    im.putdata([(0,0,0,0) if (not p[3] or p[:3] in SKIN) else p for p in im.getdata()])
+    save(im, name, 1)
+for set_name, sheet_name, boxes in (
+    ('diamond', 'armor_blue', dict(chest=(75,96,95,116), shoulderL=(76,118,85,127), shoulderR=(86,118,95,127),
+        legL=(103,104,110,119), legR=(112,104,119,119), bootL=(105,120,113,126), bootR=(114,120,122,126))),
+    ('gem', 'armor_gem', dict(chest=(1,59,22,77), shoulderL=(23,60,31,78), shoulderR=(32,60,40,78),
+        legL=(41,61,51,78), legR=(52,61,62,78), bootL=(88,69,98,78), bootR=(99,69,109,78)))):
+    sheet = load(sheet_name).resize((128, 128), Image.NEAREST)
+    for part, box in boxes.items(): piece(sheet, f'{set_name}_{part}', box)
+
+# ---- animated rooms: one sprite for every GIF frame (art is drawn 8x) ----
+from PIL import ImageSequence
+for name, file, top in (('smith_in', 'smith_inside', 200), ('gym_in', 'gym_inside', 176)):
+    for i, frame in enumerate(ImageSequence.Iterator(Image.open(f'{src}/{file}.gif'))):
+        frame.convert('RGBA').crop((0, top, 1024, top + 648)).resize((128, 81), Image.NEAREST).save(f'{out}/{name}{i}.png')
+# ---- townsfolk who walk around the town ----
+folk = load('townsfolk').resize((128, 128), Image.NEAREST)
+knight = folk.crop((22, 62, 46, 115))
+knight.putpixel((0, 14), (0, 0, 0, 0))  # a stray dot on the sheet
+save(knight, 'knight', 1)
+man = folk.crop((46, 8, 71, 48))
+man.putdata([(0,0,0,0) if p[:3] == (67,67,79) else p for p in man.getdata()])
+save(man, 'villager', 1)
+save(folk.crop((90, 2, 100, 9)), 'beard', 1)
+save(folk.crop((85, 47, 105, 52)), 'shoes', 1)
+
+packer.pack(out)

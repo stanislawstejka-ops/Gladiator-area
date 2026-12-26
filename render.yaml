@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: gladiator-arena
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
