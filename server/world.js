@@ -413,6 +413,7 @@ export class Fight {
       if (part.startsWith('arm') || part.startsWith('leg')) {
         const item = part.startsWith('arm') && def.arms[part] && def.arms[part].w !== 'fist' ? def.arms[part].w : null;
         this.sever(def, part, item);
+        (def.l.lost ||= {})[part] = def.l.body[part]; // the wizard can grow it back
         def.l.body[part] = null;
       }
       if (part.startsWith('arm')) { this.removeArm(def, part); if (def.bow) this.setBow(def, false); }

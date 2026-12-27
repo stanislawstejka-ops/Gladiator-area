@@ -55,4 +55,12 @@ a.active = 'armL'; near(); const full = b.hp;
 fight.input(1, { keys: {}, x: 0, y: 0 });
 for (let k = 0; k < 90; k++) { fight.input(0, { keys: {}, fire: true, x: b.root.getPosition().x * 50, y: (b.root.getPosition().y - 0.5) * 50 }); fight.step(); }
 assert.ok(b.hp < full, 'leaves hurt');
+// the wizard heals what was cut off
+m.phase = 'city'; m.fight = m.rebuildCity(); p.l.money = 100;
+assert.ok(!SHOPS.some(s => s.id === 'body'), 'the body shop is gone');
+p.l.body.legL = null; p.l.lost.legL = 'horse';
+m.message(p, { t: 'mend', part: 'legL' }); assert.equal(p.l.body.legL, null, 'only inside the wizard house');
+shop('alch'); m.message(p, { t: 'mend', part: 'legL' });
+assert.equal(p.l.body.legL, 'horse'); assert.equal(p.l.money, 40);
+p.l.body.legR = null; m.message(p, { t: 'mend', part: 'legR' }); assert.equal(p.l.body.legR, null, 'costs gold');
 console.log('WITCH CHECKS PASSED'); process.exit();

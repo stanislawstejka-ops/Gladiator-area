@@ -1,4 +1,4 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS } from '/shared/data.js';
 import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene } from './render.js';
 import { url } from './sprites.js';
 import { play, unlock } from './audio.js';
@@ -266,17 +266,13 @@ function whyNot(it, l) {
 }
 function itemShop(s, l) {
   const tabs = Object.keys(STOCK[s.id]), all = STOCK[s.id][tabs[tab]].map(ware), pages = Math.ceil(all.length / 3);
-  return `<div class="nav">${tabs.map((t, i) => `<button data-tab="${i}" ${i === tab ? 'class="on"' : ''}>${t}</button>`).join('')}${coin(l.money)}</div>
+  return `<div class="nav">${shopTabs(s.id)}${coin(l.money)}</div>
     <div class="magma">` + all.slice(page * 3, page * 3 + 3).map((it, n) => `<div class="slot s${n}">` +
       (it.icon ? `<img class="icon" src="${url(it.icon)}" alt="">` : `<b>${it.name}</b>`) + `</div>
       <div class="card s${n}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
       <button class="img" data-id="${it.id}" data-side="arm${hand}" ${whyNot(it, l) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>${whyNot(it, l) ? `<small class="why">${whyNot(it, l)}</small>` : ''}
       ${!it.nosell && owned(it, l) ? `<button class="img" data-sell="${it.id}" data-side="arm${hand}"><img src="${url('ui_sell')}" alt="Sell"></button>` : ''}</div>`).join('') +
     `</div><div class="nav"><button data-page="${(page + pages - 1) % pages}">&lt;</button><button data-hand>Hand: ${hand === 'L' ? 'Left' : 'Right'}</button><small>${page + 1}/${pages}</small><button data-close>Close (E)</button><button data-page="${(page + 1) % pages}">&gt;</button></div>`;
-}
-function items(s) {
-  const row = (label, price, id, sides) => ({ label, price, id, sides });
-  return Object.entries(BODY).flatMap(([kind, v]) => Object.entries(v).filter(([, d]) => d.price).map(([k, d]) => row(`${d.name} · hp ${d.hp} · str ${d.str}`, d.price, `${kind}:${k}`, kind === 'torso' ? null : kind)));
 }
 function trainHtml(l) {
   return `<h2>Training (free)</h2>` + Object.entries(TRAIN).map(([k, x]) => {
@@ -290,6 +286,16 @@ function sellHtml(l) {
     `<div class="row"><span class="ore"><img src="${url('ore_' + k)}" alt="">${o.name} x${l.ores[k]} · ${o.price} each</span><span>` +
     `<button class="go" data-ore="${k}" ${l.ores[k] ? '' : 'disabled'}>Sell 1</button><button class="go" data-ore="${k}" data-all="1" ${l.ores[k] ? '' : 'disabled'}>All</button></span></div>`).join('') +
     '<p><small>Keep blue ore if you want diamond armor.</small></p><button data-close>Close (E)</button>';
+}
+// the wizard's third tab
+const HEAL_TAB = 2;
+const shopTabs = id => [...Object.keys(STOCK[id]), ...(id === 'alch' ? ['Heal'] : [])].map((t, i) => `<button data-tab="${i}" ${i === tab ? 'class="on"' : ''}>${t}</button>`).join('');
+function healHtml(l) {
+  const lost = LIMBS.filter(p => !l.body[p]);
+  return `<div class="nav">${shopTabs('alch')}${coin(l.money)}</div><h2>Heal lost parts</h2>` +
+    (lost.map(p => `<div class="row"><span><b>${PART_NAMES[p]}</b> ${coin(MEND_PRICE)}${l.money < MEND_PRICE ? ` <span class="why">need ${MEND_PRICE - l.money} more gold</span>` : ''}</span><span>` +
+      `<button class="go" data-mend="${p}" ${l.money < MEND_PRICE ? 'disabled' : ''}>Heal</button></span></div>`).join('') || '<p>You have all your arms and legs.</p>') +
+    '<button data-close>Close (E)</button>';
 }
 function witchHtml(l) {
   const card = (kind, title, info, buttons) => `<div class="row"><span><b>${title}</b><br><small>${info}</small></span><span>${buttons}</span></div>`;
@@ -324,17 +330,15 @@ function drawShop() {
   const key = JSON.stringify([bag, shop?.id, me.backpack, me.caught, me.potions, me.money, me.weapons, me.armor, me.bow, me.train, me.reps, me.body, me.ores, page, tab, hand]);
   if (key === shopKey) return; shopKey = key;
   if (bag) { el.className = 'panel bag'; el.innerHTML = bagHtml(me); return; }
+  if (shop.id === 'alch' && tab === HEAL_TAB) { el.className = 'panel'; el.innerHTML = healHtml(me); return; }
   const stock = !!STOCK[shop.id];
   el.className = 'panel' + (stock ? ' smith' : '');
-  el.innerHTML = stock ? itemShop(shop, me) : shop.id === 'witch' ? witchHtml(me) : shop.id === 'train' ? trainHtml(me) : shop.id === 'sell' ? sellHtml(me) :
-    `<h2>${shop.name} ${coin(me.money)}</h2>` +
-    items(shop).map(it => `<div class="row"><span>${it.label} ${coin(it.price)}</span><span>` +
-      (it.sides ? ['L', 'R'].map(x => `<button class="go" data-id="${it.id}" data-side="${it.sides}${x}" ${me.money < it.price ? 'disabled' : ''}>${x}</button>`).join('')
-        : `<button class="go" data-id="${it.id}" ${me.money < it.price ? 'disabled' : ''}>Buy</button>`) + '</span></div>').join('') + '<button data-close>Close (E)</button>';
+  el.innerHTML = stock ? itemShop(shop, me) : shop.id === 'witch' ? witchHtml(me) : shop.id === 'train' ? trainHtml(me) : sellHtml(me);
 }
 $('shop').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   if ('close' in b.dataset) { shop = null; bag = false; return ui(); }
+  if (b.dataset.mend) { send({ t: 'mend', part: b.dataset.mend }); return; }
   if (b.dataset.merge) return startRitual(b.dataset.merge, b.dataset.side || 'armL');
   if (b.dataset.off) { send({ t: 'unequip', slot: b.dataset.off }); return; }
   if (b.dataset.use) { send({ t: 'equip', index: +b.dataset.use, side: b.dataset.side }); return; }
@@ -455,7 +459,7 @@ function frame() {
         ctx.save(); ctx.translate(room.x, 478); ctx.scale(door.shop.size || 2.8, door.shop.size || 2.8); drawFighter(ctx, me, l, you, true); ctx.restore();
         if (!shop && (nearGuy() || room.x > EXIT)) button(Math.min(800, room.x), 70);
         if (!shop && !nearGuy() && room.x <= EXIT) { ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 15px monospace';
-          ctx.fillText(door.shop.id === 'train' ? 'Walk to the equipment' : door.shop.id === 'body' || door.shop.id === 'sell' ? 'Walk to the counter' : 'Walk to the keeper', 480, 40); }
+          ctx.fillText(door.shop.id === 'train' ? 'Walk to the equipment' : door.shop.id === 'sell' ? 'Walk to the counter' : 'Walk to the keeper', 480, 40); }
       }
     }
   } else {

@@ -1,12 +1,12 @@
 // One room = one two-player tournament: lobby -> city -> arena -> ... -> over
 import { randomUUID, randomInt } from 'node:crypto';
 import { Fight } from './world.js';
-import { WITCH, BACKPACK, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf } from '../shared/data.js';
+import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf } from '../shared/data.js';
 
 const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
   body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
   potions: { heal: 0, rage: 0, speed: 0 }, mana: 0, bow: false, arrows: 0, ores: noOres(),
-  backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
+  lost: {}, backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
 
 // Random ores for every cave level, scattered over the floor, the back wall and the ceiling.
 // x is across the screen, y is the height of the ore's centre above that level's floor, rot its angle.
@@ -97,6 +97,17 @@ export class Match {
     l.caught[kind] = false; l.money -= WITCH.price; this.fight = this.rebuildCity(); return true;
   }
 
+  // The wizard grows a lost limb back the way it was (a horse leg returns as a horse leg).
+  mend(p, i, part) {
+    const l = p.l;
+    if (this.fight.f[i].inside !== 'alch' || !LIMBS.includes(part) || l.body[part] || l.money < MEND_PRICE) return false;
+    let kind = l.lost[part] || 'flesh';
+    if (kind === 'rot' && rootArm(l)) kind = 'flesh'; // only one root arm
+    if (kind === 'horse') for (const slot of ['greaves', 'boots']) { this.stash(l, 'armor', l.armor[slot], true); delete l.armor[slot]; }
+    if (kind === 'rot') { this.stash(l, 'weapon', l.weapons[part], true); l.weapons[part] = null; }
+    l.body[part] = kind; delete l.lost[part]; l.money -= MEND_PRICE; this.fight = this.rebuildCity(); return true;
+  }
+
   stash(l, kind, item, always) { // put something worn into the backpack; broken things are thrown away
     if (!item || item.dur <= 0) return true;
     if (l.backpack.length >= BACKPACK && !always) return false;
@@ -177,6 +188,7 @@ export class Match {
     else if (m.t === 'getup' && this.phase === 'arena' && !this.paused()) this.fight.getUp(i);
     else if (m.t === 'roots' && this.phase === 'arena' && !this.paused()) this.fight.castRoots(i);
     else if (m.t === 'catch' && this.phase === 'city' && !this.paused()) { if (this.catch(p, i, m.kind)) this.sync(); }
+    else if (m.t === 'mend' && this.phase === 'city' && !this.paused()) { if (this.mend(p, i, String(m.part))) this.sync(); }
     else if (m.t === 'merge' && this.phase === 'city' && !this.paused()) { if (this.merge(p, i, String(m.kind), m.side === 'armR' ? 'R' : 'L')) this.sync(); }
     else if (m.t === 'equip' && this.phase === 'city') { if (this.equip(p, m.index | 0, m.side === 'R' ? 'R' : 'L')) this.sync(); }
     else if (m.t === 'unequip' && this.phase === 'city') { if (this.unequip(p, String(m.slot))) this.sync(); }
@@ -230,15 +242,8 @@ export class Match {
       }
     } else if (shop === 'train') {
       return false; // training is free and goes through the 'train' message
-    } else if (shop !== 'body') {
-      return false;
     } else {
-      const [kind, variant] = item.split(':');
-      if (!own(BODY, kind) || !own(BODY[kind], variant) || !BODY[kind][variant].price) return false;
-      const part = kind === 'torso' ? 'torso' : kind + side;
-      if (p.body[part] === variant || !pay(BODY[kind][variant].price)) return false;
-      p.body[part] = variant;
-      if (kind === 'leg') { const other = side === 'L' ? 'legR' : 'legL'; if (p.body[other] === 'horse') p.body[other] = 'flesh'; } // no half horses
+      return false;
     }
     this.fight = this.rebuildCity(); return true;
   }

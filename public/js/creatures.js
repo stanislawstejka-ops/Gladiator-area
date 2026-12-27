@@ -51,6 +51,14 @@ export function drawLeaf(ctx, img, x, y) {
 // ---- the operation: 0-2.6 s the witch cuts the creature, 2.6-4.6 s the part clicks onto you ----
 export const RITUAL = { cut: 2.6, click: 4.3, end: 5.8 };
 const ease = p => p * p * p; // slow, then snap
+// The knife drawing is a sleeve and a fist with a cleaver: the sleeve is stretched from the shoulder to the wrist.
+function knifeArm(ctx, s, sx, sy, hx, hy, tilt, k = 4.6) {
+  const u = s.u, dx = hx - sx, dy = hy - sy, len = Math.hypot(dx, dy);
+  ctx.save(); ctx.translate(sx, sy); ctx.rotate(Math.atan2(dy, dx) - Math.atan2(19, 3)); // the sleeve leans a little in the art
+  ctx.scale(1, len / (Math.hypot(19, 3) * k)); ctx.drawImage(s, 19 * u, 0, 11 * u, 21 * u, -4 * k, -1 * k, 11 * k, 21 * k); ctx.restore();
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(tilt); ctx.drawImage(s, 0, 20 * u, 35 * u, 9 * u, -26 * k, -1 * k, 35 * k, 9 * k); ctx.restore();
+}
+
 export function drawRitual(ctx, img, ritual, t, player, sound) {
   const { kind, side, before, after } = ritual;
   const play = (mark, name) => { if (t >= mark && !ritual.done.has(mark)) { ritual.done.add(mark); sound(name); } };
@@ -59,8 +67,7 @@ export function drawRitual(ctx, img, ritual, t, player, sound) {
   if (t < RITUAL.cut) {
     const chop = (t % 0.45) / 0.45, down = chop < 0.6 ? 0 : (chop - 0.6) / 0.4, cut = t > RITUAL.cut - 0.55;
     for (let i = 0; i < 5; i++) play(0.45 * i + 0.4, 'flesh');
-    const [bw, bh] = size(img.witch_body, 4.6), [tw, th] = size(img.witch_table, 6), [aw, ah] = size(img.witch_knife, 4.6);
-    ctx.drawImage(img.witch_body, 70, 490 - bh, bw, bh);
+    const [bw, bh] = size(img.witch_body, 4.6), [tw, th] = size(img.witch_table, 6);
     ctx.drawImage(img.witch_table, 320, 500 - th, tw, th);
     const top = 500 - th + 50; // the creature lies on the table
     if (kind === 'horse') {
@@ -74,7 +81,10 @@ export function drawRitual(ctx, img, ritual, t, player, sound) {
       ctx.save(); ctx.translate(520, top - 25); ctx.rotate(Math.PI / 2); ctx.drawImage(img.rot, -w / 2, -h / 2, w, h); ctx.restore();
       if (cut) { const off = Math.min(1, (t - RITUAL.cut + 0.55) * 3); ctx.save(); ctx.translate(520, top + off * 70); ctx.rotate(Math.PI / 2); ctx.drawImage(img.rot_arm, -rw / 2, -rh / 2, rw, rh); ctx.restore(); }
     }
-    ctx.save(); ctx.translate(590, 90 + down * 110); ctx.rotate(-down * 0.25); ctx.drawImage(img.witch_knife, -aw * 0.6, 0, aw, ah); ctx.restore();
+    // she stands at the end of the table, turned towards it, and swings from her own shoulder
+    ctx.save(); ctx.translate(660 + bw, 490 - bh); ctx.scale(-1, 1); ctx.drawImage(img.witch_body, 0, 0, bw, bh); ctx.restore();
+    const swing = down * down;
+    knifeArm(ctx, img.witch_knife, 660 + bw - 20 * 4.6, 490 - bh + 21 * 4.6, 645 - swing * 40, 150 + swing * 95, 0.35 - swing * 0.6);
     if (down > 0.7) { ctx.fillStyle = kind === 'horse' ? '#c53a4c' : '#8fde5d'; for (let i = 0; i < 14; i++) ctx.fillRect(520 + Math.cos(i * 2.4) * (20 + i * 6), top - 30 - Math.abs(Math.sin(i * 1.7)) * 70, 6, 6); }
     ctx.fillStyle = '#f4e3c1'; ctx.fillText('The witch is cutting...', 480, 50);
     return;

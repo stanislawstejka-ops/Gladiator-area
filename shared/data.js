@@ -67,7 +67,6 @@ export const SHOPS = [
   { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 4,   sprite: 'wizard', inside: { sprite: 'wizard_in', frames: 33, ms: 300, y: 0, wall: '#43434f', ownDoor: true }, talk: 390 },
   { id: 'witch', name: 'Witch',      bx: 1580, x: 1580, scale: 3.6, sprite: 'witch_house', inside: { sprite: 'witch_in', frames: 1, ms: 1000, y: 0, wall: '#43434f' }, talk: 390 },
   { id: 'train', name: 'Training',   bx: 2020, x: 2081, scale: 5.5, sprite: 'house', inside: { sprite: 'gym_in', frames: 20, ms: 200, y: -20, wall: '#322947' },     talk: 420 },
-  { id: 'body',  name: 'Body Shop',  bx: 2720, x: 2720, scale: 11,  sprite: 'dark',                       talk: 250 },
   { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
   { id: 'cave',  name: 'Cave',       bx: 4003, x: 4105, scale: 3.75, sprite: 'cave',                      talk: 0 },
 ];
@@ -105,13 +104,15 @@ export const untrained = () => Object.fromEntries(Object.keys(TRAIN).map(k => [k
 // You need the limbs for the exercise (body = which body parts the player still has).
 export const canTrain = (body, kind) => kind === 'abs' ? true : kind === 'chest' ? !!(body.armL || body.armR)
   : kind === 'legs' ? !!(body.legL || body.legR) : !!body[kind];
+export const MEND_PRICE = 60; // the wizard grows back one lost arm or leg
+export const LIMBS = ['armL', 'armR', 'legL', 'legR'];
 export const POTIONS = {
   heal:  { name: 'Healing potion', price: 45, icon: 'pot_heal',  info: 'press Q in arena' },
   rage:  { name: 'Strength potion', price: 40, icon: 'pot_rage', info: 'next fight: stronger' },
   speed: { name: 'Speed potion',   price: 35, icon: 'pot_speed', info: 'next fight: faster' },
   mana:  { name: 'Mana potion',    price: 30, icon: 'pot_mana',  info: '+10 staff charges' },
 };
-// What each shop sells (the body shop and training have their own lists).
+// What each shop sells (training has its own list; the alchemist can also heal lost limbs).
 export const STOCK = {
   smith: { Weapons: ['sword', 'axe', 'axe_blue', 'axe_skull', 'hammer', 'spear', 'shield', 'bow', 'arrows'],
            Armor: ['helm_knight', 'helm_horned', 'leather_chest', 'gem_chest', 'diamond_chest', 'leather_greaves', 'gem_greaves', 'diamond_greaves',

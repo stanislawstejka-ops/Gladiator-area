@@ -28,7 +28,8 @@ F takes out the two-handed bow (hold left click to draw, release to shoot), left
 
 ## Creatures and the witch
 - A wild horse trots along the street and a rot waits somewhere in the cave (one of each for every player). Walk up and press E to catch it.
-- The Witch (middle of town) fits it onto you for 90 gold. It lasts the whole match, unless the limb is cut off or replaced at the Body Shop.
+- The Witch (middle of town) fits it onto you for 90 gold. It lasts the whole match, unless the limb is cut off.
+- A lost arm or leg can be healed by the wizard (Alchemist, Heal tab) for 60 gold; it comes back the way it was.
 - Horse legs: much faster, +60 health, no greaves or boots.
 - Root arm: 10% weaker, can't hold weapons, click shoots leaves, R sends roots that hold your rival for 2 s (10 s wait, jump to dodge).
 
