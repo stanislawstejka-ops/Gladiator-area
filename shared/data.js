@@ -12,6 +12,7 @@ export const WEAPONS = {
   axe_skull: { name: 'Skull axe', weight: 3.4, damage: 31, durability: 140, speed: 10, strength: 14, length: 0.95, width: 0.16, price: 190, grip: 1.0, material: 'metal' },
   hammer: { name: 'Hammer', weight: 4.0, damage: 29, durability: 150,  speed: 9,  strength: 15, length: 1.0,  width: 0.16, price: 120, grip: 1.0, material: 'metal' },
   spear:  { name: 'Spear',  weight: 1.8, damage: 15, durability: 80,   speed: 12, strength: 9,  length: 1.7,  width: 0.10, price: 80,  grip: 0.25, material: 'wood' },
+  goblin_blade: { name: 'Goblin blade', weight: 1.2, damage: 19, durability: 300, speed: 15, strength: 8, length: 1.0, width: 0.14, price: 0, grip: 1.0, material: 'metal' }, // quest reward, not sold
   shield: { name: 'Shield', weight: 2.5, damage: 6,  durability: 160,  speed: 10, strength: 10, length: 0.2,  width: 1.0,  price: 60,  grip: 0, material: 'wood' },
 };
 
@@ -89,7 +90,7 @@ export const CAVE_LEVELS = [
   { name: 'The abyss',    count: 12, sure: ['blue', 'blue', 'blue'], chance: { red: 25, pink: 50, blue: 25 } },
 ];
 // Cave layout in pixels. Floor of level i is at top + i * gap; ladders swap sides on every level.
-export const CAVE = { top: 300, gap: 250, open: 200, ladderX: i => (i % 2 ? 70 : 890) };
+export const CAVE = { top: 300, gap: 250, open: 200, ladderX: i => (i === 2 ? 640 : i % 2 ? 70 : 890) };
 // Free training. You click out every repetition; enough reps = a new level and a new body shape.
 export const REP_TIME = 0.6;        // seconds one repetition takes
 export const REPS = [8, 12];        // reps needed for level 1, then level 2
@@ -168,3 +169,13 @@ export const BACKPACK = 8; // spare weapons and armor you can carry
 // The wild horse trots up and down the street; server and client work out the same spot from the time in town.
 export const horseAt = (t, i) => 3000 + 550 * Math.sin(t * 0.22 + i * Math.PI);
 export const horseSpeed = (t, i) => 550 * 0.22 * Math.cos(t * 0.22 + i * Math.PI); // px per second
+
+// ---- dash (V or double-tap A / D) ----
+export const DASH = { speed: 13, time: 0.18, cooldown: 1.1 };
+
+// ---- the goblins' quest: find the right crystal, open the door on the third floor of the cave, kill the troll ----
+export const GOBLINS = { x: 2720 };                       // where they stand in town
+export const DOOR = { level: 2, x: 895 };                 // third floor, on the right
+export const CRYSTAL_CLOUDS = [2, 3, 6];                  // only the one with most magic clouds opens the door
+export const TROLL = { hp: 420, timeLimit: 180, smash: 45, rock: 14, wave: 35, leap: 50, tell: 1.1, stun: 2.4 };
+export const SKELETON = { count: 2, hp: 45, damage: 7, every: 1.1, speed: 2.8 };

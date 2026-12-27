@@ -119,8 +119,6 @@ function fittedHips(set) { // waist plate: top of the two leg pieces side by sid
 }
 const FITTED = { diamond: true, gem: true };
 const BACK = { diamond: '#4b5bab', gem: '#43434f' };
-// How far your shoulder plates reach past the chest and above it, in armor art pixels (as on your sheets).
-const PAD = { diamond: [5, 0], gem: [2, 1] };
 const poses = [{}, {}]; // smoothed animation state per fighter
 function pose(s, i) {
   const now = performance.now(), p = poses[i];
@@ -144,7 +142,10 @@ export const leaf = (ctx, x, y) => drawLeaf(ctx, img, x, y);
 export const ritualScene = (ctx, ritual, t, player, sound) => drawRitual(ctx, img, ritual, t, player, sound);
 // Draw a weapon with its handle in the hand. (0,0) is the hand; +x points away from the handle.
 function drawWeapon(ctx, w) {
-  if (w.startsWith('axe') || w.startsWith('staff') || w === 'pickaxe') { // your art stands upright: turn it
+  if (w === 'goblin_blade') { // your blade points down on the picture: turn it away from the hand
+    const s = img[w], h = s.height / s.u * 1.15, wd = s.width / s.u * 1.15;
+    ctx.save(); ctx.rotate(-Math.PI / 2); ctx.drawImage(s, -wd * 0.25, -9, wd, h); ctx.restore();
+  } else if (w.startsWith('axe') || w.startsWith('staff') || w === 'pickaxe') { // your art stands upright: turn it
     const s = img[w], k = w.startsWith('staff') ? 2.2 : WPIX, wd = s.width / s.u * k, h = s.height / s.u * k;
     ctx.save(); ctx.rotate(Math.PI / 2); if (w.startsWith('axe')) ctx.scale(-1, 1); ctx.drawImage(s, -wd / 2, -h + 9, wd, h); ctx.restore();
   } else if (w === 'shield') ctx.drawImage(weapons.shield, -7, -26, 20, 52);
@@ -247,15 +248,24 @@ export function drawFighter(ctx, s, l, idx, me) {
     const arm = own ? img[lvl === 1 ? 'arm_toned' : 'arm_muscle'] : bodySprite(side, side), aw = arm.width / arm.u * P;
     if (l.body[side] === 'rot') ctx.drawImage(arm, -12, -6, 24, 54); else ctx.drawImage(arm, -aw / 2, -5, aw, 48);
     ctx.restore();
+    // the crystal hangs from your right hand, the troll's head from the other one
+    for (const [what, hand] of [['crystal', s.arms.armR ? 'armR' : 'armL'], ['head', s.arms.armL ? 'armL' : 'armR']]) if (s[what] && side === hand) {
+      ctx.save(); ctx.translate(37, 0); ctx.rotate(-angle + Math.sin(performance.now() / 260) * 0.12);
+      if (what === 'crystal') ctx.drawImage(img.crystal, -8, -2, 17, 37);
+      else { ctx.drawImage(img.troll_head, -22, 0, 44, 33); ctx.drawImage(img.troll_jaw, -22, 0, 44, 33); ctx.fillStyle = '#9c2f45'; ctx.fillRect(2, 30, 14, 5); }
+      ctx.restore();
+    }
+    const pad = s.without ? null : set('bracers' + side.slice(-1));
+    if (pad) { // armor on the arm: it turns with the arm, the way it sits on your sheets
+      ctx.save(); ctx.rotate(-angle); ctx.rotate(angle - Math.PI / 2); // never mirrored: left stays left
+      const name = FITTED[pad] ? `${pad}_shoulder${side.slice(-1)}` : 'leather_sleeve' + side.slice(-1), p = img[name];
+      const big = l.body.torso === 'muscle' || l.train[side] === 2 || (l.body.torso === 'flesh' && l.train.chest === 2);
+      const pw = big ? 23 : 19, ph = Math.min(30, pw * p.height / p.width), out = side === 'armL' ? -2 : 2; // flares outwards
+      ctx.drawImage(p, out - pw / 2, -9, pw, ph);
+      ctx.restore();
+    }
     ctx.restore();
     if (s.without) continue;
-    const pad = set('bracers' + side.slice(-1)); // shoulder pads sit on the shoulder, not on the swinging hand
-    if (FITTED[pad]) { // same scale as the chest plate, so the two read as one suit
-      const big = l.body.torso === 'muscle' || (l.body.torso === 'flesh' && l.train.chest === 2);
-      const p = img[`${pad}_shoulder${side.slice(-1)}`], k = (big ? 44 : 38) / (img[pad + '_chest'].width / img[pad + '_chest'].u);
-      const pw = p.width / p.u * k, ph = p.height / p.u * k, edge = (big ? 22 : 19) + PAD[pad][0] * k;
-      ctx.drawImage(p, side === 'armL' ? -edge : edge - pw, -45 - PAD[pad][1] * k, pw, ph);
-    } else if (pad) fit(ctx, 'leather_sleeve' + side.slice(-1), side === 'armL' ? -28 : 12, -46, 16, 16);
     if (me && !s.bow && side === s.act) { ctx.fillStyle = '#f2c14e'; ctx.fillRect((side === 'armL' ? -18 : 18) + Math.cos(angle) * 40 - 3, -35 + Math.sin(angle) * 40 - 3, 6, 6); }
   }
   if (s.bow) {

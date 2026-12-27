@@ -167,4 +167,39 @@ save(man, 'villager', 1)
 save(folk.crop((90, 2, 100, 9)), 'beard', 1)
 save(folk.crop((85, 47, 105, 52)), 'shoes', 1)
 
+# ---- goblins, their dialog, the crystal (drawn 8x) ----
+gob = load('goblins').resize((128, 128), Image.NEAREST)
+for name, box in dict(crystal=(14, 0, 40, 54), goblin_dark=(85, 15, 106, 53), goblin=(104, 3, 126, 51), gob_talk0=(8, 57, 39, 80), gob_talk1=(43, 59, 73, 81),
+                      face0=(78, 59, 99, 84), face1=(102, 60, 123, 85), dialog=(8, 89, 105, 121)).items():
+    im = gob.crop(box)
+    if name == 'goblin_dark':  # drop the bits of the other goblin standing next to him
+        for x in range(104 - box[0], im.width):
+            for y in range(22 - box[1], im.height): im.putpixel((x, y), (0, 0, 0, 0))
+    save(im, name, 1)
+# ---- the troll and its door (drawn 8x): the right door of every GIF frame loses its magic clouds ----
+frames = [f.convert('RGBA').resize((128, 128), Image.NEAREST) for f in ImageSequence.Iterator(Image.open(f'{src}/troll.gif'))]
+for i, f in enumerate(frames): f.crop((27, 2, 42, 44)).save(f'{out}/door{i}.png')
+troll = frames[0]
+def part(name, box, keep=lambda x, y: True):  # not cropped, so the joints stay where we expect them
+    im = troll.crop(box); px = im.load()
+    for x in range(im.width):
+        for y in range(im.height):
+            if not keep(x + box[0], y + box[1]): px[x, y] = (0, 0, 0, 0)
+    im.save(f'{out}/{name}.png')
+part('troll_head', (56, 1, 85, 23), lambda x, y: y < 15 or x >= 78)
+part('troll_jaw', (56, 1, 85, 23), lambda x, y: y >= 15 and x < 78)
+part('troll_torso', (64, 20, 108, 65), lambda x, y: not (x < 76 and y >= 56) and not (x < 80 and y < 23))
+part('troll_armU', (12, 51, 42, 87)); part('troll_armF', (3, 82, 42, 121))
+part('troll_fistU', (48, 54, 78, 90)); part('troll_fistF', (41, 84, 78, 121))
+part('troll_thigh', (88, 76, 113, 102)); part('troll_shin', (78, 96, 111, 125))
+# ---- the goblin blade: cut from a picture with a black background ----
+pic = load('blades').crop((180, 70, 450, 625)); pic = pic.resize((pic.width // 10, pic.height // 10), Image.NEAREST)
+for x in range(0, pic.width):
+    for y in (0, pic.height - 1):
+        if max(pic.getpixel((x, y))[:3]) < 40: ImageDraw.floodfill(pic, (x, y), (0, 0, 0, 0), thresh=60)
+for y in range(0, pic.height):
+    for x in (0, pic.width - 1):
+        if pic.getpixel((x, y))[3] and max(pic.getpixel((x, y))[:3]) < 40: ImageDraw.floodfill(pic, (x, y), (0, 0, 0, 0), thresh=60)
+save(pic, 'goblin_blade', 1)
+
 packer.pack(out)

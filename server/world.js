@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -11,7 +11,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Fight {
   // loadouts: [player, player] with persistent body/armor/weapons
   constructor(loadouts, { combat }) {
-    this.combat = combat; this.time = 0; this.roots = []; this.events = []; this.hits = []; this.arrows = []; this.debris = [];
+    this.combat = combat; this.time = 0; this.minions = []; this.roots = []; this.events = []; this.hits = []; this.arrows = []; this.debris = [];
     this.world = new World({ gravity: Vec2(0, 20) });
     const g = this.world.createBody();
     const gy = WORLD.ground / S, W = (combat ? WORLD.w : CITY.w) / S;
@@ -159,6 +159,8 @@ export class Fight {
       const from = Vec2(r.x, r.y);
       r.vy += (r.magic ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
       let hit = null;
+      const bone = this.minions.find(m => m.owner !== r.f.i && Math.abs(r.x - m.x) < 0.35 && r.y > WORLD.ground / S - 1.7);
+      if (bone) { this.hitMinion(bone, r.magic || r.leaf || BOW.minDamage + (BOW.maxDamage - BOW.minDamage) * r.charge); return false; }
       this.world.rayCast(from, Vec2(r.x, r.y), (fx, point, normal, fraction) => {
         const u = fx.getUserData();
         if (!u || u.f === r.f) return -1;
@@ -215,6 +217,101 @@ export class Fight {
     f.kickAt = this.time; f.kicked = false;
   }
 
+  // A quick burst sideways. You can't be hurt by the troll while dashing.
+  dash(i, dir) {
+    const f = this.f[i];
+    if (!this.combat || f.dead || f.down || f.rooted > 0 || !this.legs(f) || this.time - (f.dashAt ?? -9) < DASH.cooldown) return;
+    f.dashAt = this.time; f.dashDir = dir < 0 ? -1 : 1;
+    this.events.push({ s: 'shoot', x: f.root.getPosition().x * S, y: f.root.getPosition().y * S });
+  }
+  dashing(f) { return this.time - (f.dashAt ?? -9) < DASH.time; }
+
+  // Fast equipment: 1 left hand, 2 right hand, 3 bow, 4 and 5 the first two spare weapons in your backpack.
+  hotbar(i, n) {
+    const f = this.f[i], l = f.l;
+    if (!this.combat || f.dead || f.down || this.time - (f.swapAt ?? -9) < 0.25) return;
+    if (n === 3) { if (!f.bow) this.toggleBow(i); f.swapAt = this.time; return; }
+    if (n === 1 || n === 2) {
+      const side = n === 1 ? 'armL' : 'armR';
+      if (!f.arms[side]) return;
+      if (f.bow) this.setBow(f, false);
+      f.active = side;
+    } else {
+      const spare = (l.backpack || []).filter(it => it.kind === 'weapon')[n - 4];
+      if (!spare) return;
+      const usable = s => f.arms[s] && l.body[s] !== 'rot';
+      const side = usable(f.active) ? f.active : ['armR', 'armL'].find(usable);
+      if (!side) return;
+      if (f.bow) this.setBow(f, false);
+      const held = l.weapons[side], at = l.backpack.indexOf(spare);
+      if (held && held.dur > 0) l.backpack.splice(at, 1, { kind: 'weapon', type: held.type, dur: held.dur }); else l.backpack.splice(at, 1);
+      l.weapons[side] = { type: spare.type, dur: spare.dur };
+      this.removeArm(f, side); this.makeArm(f, side); f.active = side;
+    }
+    f.swapAt = this.time;
+  }
+
+  // ---- skeletons summoned with the goblin blades ----
+  summon(i) {
+    const f = this.f[i];
+    if (!this.combat || f.dead || f.down || f.summoned || !Object.values(f.arms).some(a => a.w === 'goblin_blade')) return;
+    f.summoned = true;
+    for (let k = 0; k < SKELETON.count; k++) {
+      const x = clamp(f.root.getPosition().x + (k ? 1.3 : -1.3), 0.8, WORLD.w / S - 0.8);
+      this.minions.push({ owner: i, x, z: clamp(f.z + (k ? 14 : -14), LANE.min, LANE.max), face: f.facing, hp: SKELETON.hp, cd: 0.6 + k * 0.3, swing: 0, born: this.time });
+    }
+    this.events.push({ s: 'cast', x: f.root.getPosition().x * S, y: f.root.getPosition().y * S - 40 });
+  }
+  // who a skeleton walks to and hits
+  prey(owner) {
+    const d = this.f[1 - owner];
+    if (!d || d.dead) return null;
+    return { x: d.root.getPosition().x, z: d.z, hit: (dmg, m) => {
+      if (d.root.getPosition().y + d.h < WORLD.ground / S - 0.9) return; // jumped over it
+      this.hurt(d, d.parts.torso > 0 ? 'torso' : 'head', dmg, 0.5, d.root.getPosition().x * S, (d.root.getPosition().y - 0.3) * S, 'blade');
+    } };
+  }
+  // Where each moving hand or blade is and how hard it would land right now.
+  swings(f) {
+    const out = [];
+    if (f.dead || f.down || f.bow) return out;
+    for (const [side, a] of Object.entries(f.arms)) {
+      const def = WEAPONS[a.w], reach = ARM_LEN + (a.w === 'fist' ? 0 : def.length - 0.1), angle = a.body.getAngle(), from = f.root.getWorldPoint(this.shoulder(side));
+      const points = [1, 0.7].map(k => ({ x: from.x + Math.cos(angle) * reach * k, y: from.y + Math.sin(angle) * reach * k }));
+      const speed = Math.abs(a.body.getAngularVelocity()) * reach;
+      if (speed < 3) continue;
+      const power = Math.min(1.6, (speed - 2.5) / 11);
+      out.push({ side, points, power, dmg: def.damage * power * (0.6 + this.strength(f, side) / 25) });
+    }
+    return out;
+  }
+  hitMinion(m, dmg) {
+    if (this.time - (m.hitAt ?? -9) < 0.35 || dmg < 1) return false;
+    m.hitAt = this.time; m.hp -= Math.round(dmg);
+    this.events.push({ s: 'wood', x: m.x * S, y: WORLD.ground - 40 + m.z, z: m.z, d: Math.round(dmg) });
+    return true;
+  }
+  moveMinions() {
+    if (!this.minions.length) return;
+    const gy = WORLD.ground / S;
+    for (const m of this.minions) {
+      for (const f of this.f) if (f.i !== m.owner && !this.apart(f, m.z))
+        for (const s of this.swings(f)) if (s.points.some(p => Math.abs(p.x - m.x) < 0.35 && p.y > gy - 1.7 && p.y < gy)) this.hitMinion(m, s.dmg);
+      const t = this.prey(m.owner);
+      m.cd = Math.max(0, m.cd - DT);
+      const before = m.swing; m.swing = Math.max(0, m.swing - DT);
+      if (!t || this.time - m.born < 0.5) continue;
+      const dx = t.x - m.x, reach = t.reach || 1.1;
+      m.face = dx > 0 ? 1 : -1;
+      m.z += clamp(t.z - m.z, -60 * DT, 60 * DT);
+      m.walking = Math.abs(dx) > reach * 0.9;
+      if (m.walking) m.x += m.face * SKELETON.speed * DT;
+      else if (m.cd === 0) { m.cd = SKELETON.every; m.swing = 0.35; }
+      if (before > 0.17 && m.swing <= 0.17 && Math.abs(dx) <= reach && Math.abs(t.z - m.z) < LANE.reach) t.hit(SKELETON.damage, m);
+    }
+    this.minions = this.minions.filter(m => m.hp > 0);
+  }
+
   // R with a root arm: roots crawl along the ground towards where you face
   castRoots(i) {
     const f = this.f[i], side = rootArm(f.l);
@@ -239,6 +336,7 @@ export class Fight {
 
   kickHit(f) {
     f.kicked = true;
+    for (const m of this.minions) { const dx = (m.x - f.root.getPosition().x) * f.facing; if (m.owner !== f.i && dx > -0.2 && dx < KICK.reach && !this.apart(f, m.z)) this.hitMinion(m, KICK.damage * 2.5); }
     const def = this.f[1 - f.i], a = f.root.getPosition(), b = def.root.getPosition();
     const ahead = (b.x - a.x) * f.facing;
     if (def.dead || ahead < 0 || ahead > KICK.reach || this.apart(def, f.z) || Math.abs((b.y + def.h) - (a.y + f.h)) > 0.7) return; // missed, or jumped over
@@ -311,10 +409,10 @@ export class Fight {
     // while shoved you barely control your feet; in the air after a throw you don't at all
     const grip = held ? 99 : f.down ? (f.grounded ? 0.25 : 0) : f.shove > 0 ? 0.12 : 0.8;
     f.shove = Math.max(0, f.shove - DT);
-    const vx = v.x + clamp(dir * speed - v.x, -grip, grip);
+    const vx = this.dashing(f) && !f.down && !held ? f.dashDir * DASH.speed : v.x + clamp(dir * speed - v.x, -grip, grip);
     if (!k.w) f.jumpLock = false;
     if (f.kickAt !== null && !f.kicked && this.time - f.kickAt >= KICK.hitAt) this.kickHit(f);
-    let vy = v.y;
+    let vy = this.dashing(f) && !f.grounded ? Math.min(v.y, 0) : v.y;
     if (k.w && f.grounded && n && !f.dead && !f.down && !held && !f.jumpLock && v.y > -1) vy = -(n === 2 ? 8 : 5) * (0.75 + legStr / 40) * (0.5 + heavy / 2);
     f.root.setLinearVelocity(Vec2(vx, vy));
     if (dir && f.grounded) f.anim += Math.abs(vx) * DT * 3.2;
@@ -438,8 +536,10 @@ export class Fight {
       const p = f.root.getPosition(), floor = WORLD.ground / S - f.h;
       if (p.y > floor + 0.04) { this.moveTo(f, Vec2(p.x, floor)); const v = f.root.getLinearVelocity(); f.root.setLinearVelocity(Vec2(v.x, Math.min(0, v.y))); }
     }
+    this.moveMinions();
     this.flyArrows();
   }
+  minionList() { return this.minions.length ? this.minions.map(m => [Math.round(m.x * S), Math.round(m.z), m.face, Math.round(m.swing * 100) / 100, m.hp, m.owner, m.walking ? 1 : 0]) : undefined; }
 
   winner() {
     const [a, b] = this.f;
@@ -460,7 +560,7 @@ export class Fight {
     return this.f.map(f => ({
       x: r(f.root.getPosition().x * S), z: Math.round(f.z), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
       g: f.grounded, inside: f.inside || null, cast: f.cast > 0.45, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
-      down: f.down ? f.down.dir : 0, rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
+      down: f.down ? f.down.dir : 0, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
       kick: f.kickAt !== null && this.time - f.kickAt < KICK.time ? r((this.time - f.kickAt) / KICK.time) : 0,
       arms: Object.fromEntries(Object.entries(f.arms).map(([s, a]) => [s, [r(a.body.getAngle()), a.w]])),
     }));

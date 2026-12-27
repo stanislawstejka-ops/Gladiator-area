@@ -1,7 +1,8 @@
 // One room = one two-player tournament: lobby -> city -> arena -> ... -> over
 import { randomUUID, randomInt } from 'node:crypto';
 import { Fight } from './world.js';
-import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf } from '../shared/data.js';
+import { BossFight } from './boss.js';
+import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS } from '../shared/data.js';
 
 const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
   body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
@@ -33,8 +34,11 @@ export function spawnCave() {
   });
 }
 
+// One goblin quest per match, for whoever takes it first: offer -> crystal -> door -> open -> fight -> head -> done
+const newQuest = () => ({ owner: null, stage: 'offer', crystals: null });
+
 export class Match {
-  constructor(code, onEmpty) { this.code = code; this.players = []; this.phase = 'lobby'; this.timer = 0; this.tick = 0; this.onEmpty = onEmpty;
+  constructor(code, onEmpty) { this.code = code; this.players = []; this.phase = 'lobby'; this.timer = 0; this.tick = 0; this.boss = null; this.quest = newQuest(); this.onEmpty = onEmpty;
     this.loop = setInterval(() => this.update(), 1000 / 60); }
 
   join(ws, token) {
@@ -44,6 +48,7 @@ export class Match {
       if (this.players.length >= 2) return null;
       p = { ws, token: randomUUID(), l: fresh(), gone: 0 }; this.players.push(p);
     }
+    if (this.boss) this.boss.sent = null; // a rejoining player needs the gear again
     this.send(p, { t: 'joined', code: this.code, you: this.players.indexOf(p), token: p.token });
     if (this.phase === 'lobby' && this.players.length === 2) this.city(); else this.sync();
     return p;
@@ -55,12 +60,58 @@ export class Match {
   all(msg) { for (const p of this.players) this.send(p, msg); }
   sync() {
     this.all({ t: 'state', phase: this.phase, time: Math.ceil(this.timer), paused: this.paused(), winner: this.result ?? null, age: this.phase === 'city' ? this.townTime() : 0,
-      champion: this.champion ?? null, players: this.players.map(p => p.l) });
+      champion: this.champion ?? null, quest: this.quest, players: this.players.map(p => p.l) });
   }
   paused() { return this.phase !== 'lobby' && this.players.some(p => !p.ws); }
 
   city() { for (const p of this.players) { p.session = null; p.cave = null; p.mineTick = -1e9; } this.phase = 'city'; this.timer = Number(process.env.PREP_SECONDS) || RULES.prep; this.result = null; this.fight = new Fight(this.players.map(p => p.l), { combat: false }); this.wild(); this.sync(); }
   // a new horse in the street and a rot in the cave, one of each for every player who doesn't have one yet
+  questStep(p, i, a, id) {
+    const q = this.quest, f = this.fight.f[i], l = p.l;
+    if (this.phase !== 'city') return false;
+    const atGoblins = !f.inside && Math.abs(f.root.getPosition().x * 50 - GOBLINS.x) < 170;
+    if (a === 'accept') {
+      if (q.owner !== null || !atGoblins) return false;
+      const clouds = [...CRYSTAL_CLOUDS];
+      q.crystals = [0, 1, 3].map((level, n) => ({ id: n, level, x: 250 + randomInt(400), clouds: clouds.splice(randomInt(clouds.length), 1)[0] }));
+      q.owner = i; q.stage = 'crystal'; return true;
+    }
+    if (q.owner !== i) return false;
+    if (a === 'turnin') {
+      if (q.stage !== 'head' || !atGoblins) return false;
+      for (const side of ['armL', 'armR']) {
+        const blade = { type: 'goblin_blade', dur: WEAPONS.goblin_blade.durability };
+        if (this.unfit(l, blade.type, side.slice(-1))) { l.backpack.push({ kind: 'weapon', ...blade }); continue; }
+        this.stash(l, 'weapon', l.weapons[side], true); l.weapons[side] = blade;
+      }
+      q.stage = 'done'; this.fight = this.rebuildCity(); return true;
+    }
+    if (f.inside !== 'cave') return false;
+    if (a === 'crystal' && q.stage === 'crystal') {
+      if (q.crystals[id]?.clouds !== Math.max(...CRYSTAL_CLOUDS)) return false;
+      q.stage = 'door'; return true;
+    }
+    if (a === 'unlock' && q.stage === 'door') { q.stage = 'open'; return true; }
+    if (a === 'enter' && q.stage === 'open' && !this.boss) {
+      this.boss = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 5); return true;
+    }
+    return false;
+  }
+  // the troll fight is over: win = you carry the head, lose = try again, nothing lost
+  endBoss() {
+    const i = this.quest.owner, won = this.boss.over === 'win';
+    this.quest.stage = won ? 'head' : 'open'; this.boss = null;
+    const f = this.fight.f[i]; f.inside = null; f.keys = {}; f.fire = false;
+    this.send(this.players[i], { t: 'bossend', won });
+    this.sync();
+  }
+  // which fight a player's battle keys go to
+  battle(i) {
+    if (this.paused()) return null;
+    if (this.boss && i === this.quest.owner) return [this.boss, 0];
+    return this.phase === 'arena' ? [this.fight, i] : null;
+  }
+
   wild() {
     for (const { l } of this.players) {
       l.wild = { horse: !l.caught.horse && !isCentaur(l),
@@ -165,9 +216,20 @@ export class Match {
   }
 
   message(p, m) {
-    const i = this.players.indexOf(p);
+    const i = this.players.indexOf(p), boss = this.boss && i === this.quest.owner ? this.boss : null;
+    if (boss) { // while facing the troll, the town is on hold for you
+      if (m.t === 'input') boss.input(0, m);
+      else if (m.t === 'swap') boss.swap(0);
+      else if (m.t === 'bow') boss.toggleBow(0);
+      else if (m.t === 'quest' && m.a === 'head') boss.takeHead();
+      else if (m.t === 'quest' && m.a === 'leave') boss.leave();
+      else this.battleMessage(i, m);
+      return;
+    }
     if (m.t === 'input') this.fight?.input(i, m);
     else if (m.t === 'swap') this.fight?.swap(i);
+    else if (m.t === 'quest') { if (this.fight && this.questStep(p, i, String(m.a), m.id | 0)) this.sync(); }
+    else if (['dash', 'hotbar', 'summon', 'kick', 'getup', 'roots', 'drink'].includes(m.t)) this.battleMessage(i, m);
     else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i]) {
       const f = this.fight.f[i], shop = SHOPS.find(s => s.id === m.shop);
       f.inside = shop ? m.shop : null;
@@ -184,9 +246,6 @@ export class Match {
       if (f?.inside === 'train' && !p.session && Object.hasOwn(TRAIN, kind) && p.l.train[kind] < REPS.length && canTrain(p.l.body, kind))
         p.session = { kind, left: REP_TIME * 0.85 }; // a little slack for network jitter
     }
-    else if (m.t === 'kick' && this.phase === 'arena' && !this.paused()) this.fight.kick(i);
-    else if (m.t === 'getup' && this.phase === 'arena' && !this.paused()) this.fight.getUp(i);
-    else if (m.t === 'roots' && this.phase === 'arena' && !this.paused()) this.fight.castRoots(i);
     else if (m.t === 'catch' && this.phase === 'city' && !this.paused()) { if (this.catch(p, i, m.kind)) this.sync(); }
     else if (m.t === 'mend' && this.phase === 'city' && !this.paused()) { if (this.mend(p, i, String(m.part))) this.sync(); }
     else if (m.t === 'merge' && this.phase === 'city' && !this.paused()) { if (this.merge(p, i, String(m.kind), m.side === 'armR' ? 'R' : 'L')) this.sync(); }
@@ -194,10 +253,21 @@ export class Match {
     else if (m.t === 'unequip' && this.phase === 'city') { if (this.unequip(p, String(m.slot))) this.sync(); }
     else if (m.t === 'handswap' && this.phase === 'city') { if (this.swapHands(p)) this.sync(); }
     else if (m.t === 'bow') this.fight?.toggleBow(i);
-    else if (m.t === 'drink' && this.phase === 'arena' && !this.paused()) { this.fight.drink(i); this.sync(); }
     else if (m.t === 'buy' && this.phase === 'city') { if (this.buy(i, String(m.shop), String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
     else if (m.t === 'sell' && this.phase === 'city') { if (this.sell(i, String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
-    else if (m.t === 'rematch' && this.phase === 'over') { this.champion = null; for (const q of this.players) q.l = fresh(); this.city(); }
+    else if (m.t === 'rematch' && this.phase === 'over') { this.champion = null; this.boss = null; this.quest = newQuest(); for (const q of this.players) q.l = fresh(); this.city(); }
+  }
+
+  battleMessage(i, m) {
+    const b = this.battle(i); if (!b) return;
+    const [fight, k] = b;
+    if (m.t === 'dash') fight.dash(k, m.dir);
+    else if (m.t === 'hotbar') { fight.hotbar(k, m.n | 0); this.sync(); }
+    else if (m.t === 'summon') fight.summon(k);
+    else if (m.t === 'kick') fight.kick(k);
+    else if (m.t === 'getup') fight.getUp(k);
+    else if (m.t === 'roots') fight.castRoots(k);
+    else if (m.t === 'drink') { fight.drink(k); this.sync(); }
   }
 
   // The server counts the swings: one per MINE_TIME, only inside the cave and only with an arm.
@@ -292,11 +362,16 @@ export class Match {
             this.sync();
           }
         });
-        this.timer -= dt; if (this.timer <= 0) return this.arena(); }
+        if (this.boss) { // the town clock waits for the troll fight
+          this.boss.step();
+          const ev = this.boss.events.splice(0);
+          this.send(this.players[this.quest.owner], { t: 'boss', ...this.boss.state(), ev });
+          if (this.boss.over) this.endBoss();
+        } else { this.timer -= dt; if (this.timer <= 0) return this.arena(); } }
       else { const w = this.fight.winner(); if (w !== null) return this.end(w); }
     }
     const ev = this.fight.events.splice(0);
-    if (this.phase === 'arena' || this.tick % 2 === 0 || ev.length) this.all({ t: 'snap', f: this.fight.snapshot(), ev, db: this.fight.debrisList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50 + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.fight.roots.length ? this.fight.roots.map(r => [Math.round(r.x), Math.round(r.z), r.dir]) : undefined });
+    if (this.phase === 'arena' || this.tick % 2 === 0 || ev.length) this.all({ t: 'snap', f: this.fight.snapshot(), ev, db: this.fight.debrisList(), sk: this.fight.minionList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50 + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.fight.roots.length ? this.fight.roots.map(r => [Math.round(r.x), Math.round(r.z), r.dir]) : undefined });
     if (this.tick % 30 === 0 || ev.some(e => e.s !== 'drink')) this.sync();
   }
 }
