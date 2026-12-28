@@ -1,7 +1,7 @@
 // The goblins' quest: the goblins and their talk, the crystals and the door in the cave, the troll, and skeletons.
-import { WORLD, LANE, GOBLINS, DOOR, TROLL, STREET } from '/shared/data.js';
+import { WORLD, LANE, GOBLINS, DOOR, TROLL, STREET, OLD_GOD, MOUNTAIN_PATH } from '/shared/data.js';
 import { drawTown } from './town.js';
-import { art } from './render.js';
+import { art, drawBuilding } from './render.js';
 
 const G = WORLD.ground;
 const TOP = G + LANE.min - 16; // back edge of the floor you can walk on
@@ -43,13 +43,28 @@ function prop(ctx, kind, x) {
   else if (kind === 'cart') { box('#8a5a3a', -52, -52, 104, 28); box('#5a3f36', -52, -52, 104, 5); box('#5a3f36', 50, -44, 26, 6); for (const a of [-36, 16]) { box('#3d3f55', a, -32, 26, 32); box('#8a8694', a + 9, -21, 8, 10); } }
   else for (const [a, h] of [[-44, 40], [-8, 52], [26, 34]]) { box('#c9b7a0', a, -h, 30, h); box('#a89680', a + 9, -h - 8, 12, 10); box('#5a3f36', a + 9, -h, 12, 3); }
 }
-export function drawStreet(ctx, cam) { // drawn in screen coordinates; cam = how far the view has scrolled
-  drawTown(ctx, cam - STREET.x0 + 1400);
-  ctx.fillStyle = 'rgba(48,22,78,0.38)'; ctx.fillRect(0, 0, WORLD.w, WORLD.h); // evening in the old part of town
+// an ordinary street, like the main one: houses behind, things to hide crystals in along the front
+const HOMES = [['dark', 5330, 4.5], ['house', 5640, 5], ['forge', 5960, 4], ['dark', 6280, 5], ['house', 6600, 4.5], ['dark', 6900, 4]];
+export function drawStreet(ctx, cam, img) { // drawn in screen coordinates; cam = how far the view has scrolled
+  drawTown(ctx, cam - STREET.x0 + 1800);
+  ctx.imageSmoothingEnabled = false;
+  for (const [sprite, x, k] of HOMES) drawBuilding(ctx, sprite, x - cam, k);
   ctx.save(); ctx.translate(-cam, 0);
   arch(ctx, STREET.x0 + 110, 'Back to town');
   STREET.spots.forEach((x, i) => prop(ctx, PROPS[i], x));
   ctx.restore();
+}
+// the old man and the way up into the mountains
+export function drawOldGod(ctx, t, mark, gone) { // drawn in town coordinates
+  if (!gone) {
+    const s = art('oldman'), [w, h] = size(s, 2.2), bob = Math.round(Math.sin(t / 500) * 2);
+    ctx.drawImage(s, OLD_GOD.x - w / 2, G - h + bob, w, h - bob);
+    text(ctx, 'Old man', OLD_GOD.x, G - 108, '#f4e3c1', 16);
+    if (mark) text(ctx, '!', OLD_GOD.x, G - 132 + Math.sin(t / 150) * 4, '#ffe03a', 34);
+  }
+  const x = MOUNTAIN_PATH.x, box = (c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(x + a, G + b, w, h); };
+  box('#5a3f36', -5, -110, 10, 110); box('#8a5a3a', -46, -132, 84, 30); box('#8a5a3a', 38, -126, 8, 18); box('#8a5a3a', 46, -121, 8, 8);
+  text(ctx, 'Mountains', x, G - 112, '#f4e3c1', 13);
 }
 
 // ---- talking ----
@@ -62,6 +77,13 @@ export const TALK = {
   reward: [['you', 'Here. One troll head.'], ['goblin', 'HA! Look at that ugly thing! Our gold is safe again.'],
     ['goblin', 'Take the two blades. Press G in battle and two skeletons will fight for you.'], ['you', 'I like the sound of that.']],
   done: [['goblin', 'Enjoy the blades. Press G in battle to call the skeletons.']],
+  god_offer: [['old', 'Do not laugh. Once... I was a god.'], ['you', 'You? A god?'], ['old', 'Two great golems stole my power. They sit on it, up in the mountains.'],
+    ['old', 'Break them and give it back to me. I will pay you 2000 coins.'], ['old', 'The way up is at the end of this street. Will you do it?', 'ask']],
+  god_busy: [['old', 'Your rival already gave me his word.']],
+  god_wait: [['old', 'The mountain path is at the end of the street. Bring me my power.']],
+  god_done: [['old', '...']],
+  god_lie: [['godg', 'AT LAST! My power. All of it.'], ['you', 'Good. Now, about my 2000 coins...'], ['godg', 'Coins? HA! I lied, little gladiator.'],
+    ['godg', 'Crawl home with nothing... or try to take my head. Choose.']],
 };
 export const typed = d => Math.floor((performance.now() - d.at) / 22);
 export function drawDialog(ctx, d) {
@@ -69,9 +91,11 @@ export function drawDialog(ctx, d) {
   ctx.fillStyle = 'rgba(10,8,18,0.45)'; ctx.fillRect(0, 0, WORLD.w, WORLD.h);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(art('dialog'), 30, 320, 900, 205);
-  const gob = who === 'goblin';
-  if (gob) draw(ctx, 'gob_talk' + mouth, 60, 196, 6); else draw(ctx, 'face' + mouth, 790, 200, 6);
-  text(ctx, gob ? 'Goblin' : 'You', gob ? 170 : 800, 372, gob ? '#8fde5d' : '#f4a65e', 18);
+  const them = who !== 'you';
+  if (who === 'goblin') draw(ctx, 'gob_talk' + mouth, 60, 196, 6);
+  else if (them) draw(ctx, (who === 'old' ? 'oldman_talk' : 'god_talk') + mouth, 80, 200, 6);
+  else draw(ctx, 'face' + mouth, 790, 200, 6);
+  text(ctx, { goblin: 'Goblin', old: 'Old man', godg: 'The god', you: 'You' }[who], them ? 170 : 800, 372, who === 'goblin' ? '#8fde5d' : them ? '#66ffe3' : '#f4a65e', 18);
   const words = line.slice(0, n).split(' '), rows = [''];
   for (const w of words) { if ((rows.at(-1) + w).length > 46) rows.push(''); rows[rows.length - 1] += w + ' '; }
   rows.forEach((r, k) => text(ctx, r.trim(), 480, 398 + k * 27, '#f4e3c1', 19));

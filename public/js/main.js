@@ -1,6 +1,7 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH } from '/shared/data.js';
+import * as M from './mountain.js';
 import * as Q from './quest.js';
-import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene } from './render.js';
+import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene, itemIcon } from './render.js';
 import { url } from './sprites.js';
 import { play, unlock } from './audio.js';
 import { RITUAL } from './creatures.js';
@@ -27,7 +28,7 @@ function connect(join) {
     else if (m.t === 'cave') cave = m.levels;
     else if (m.t === 'boss') {
       const first = !boss;
-      if (first) { boss = { snaps: [], l: m.l }; for (const k in keys) keys[k] = false; shop = null; bag = false; drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); }
+      if (first) { boss = { snaps: [], l: m.l, kind: m.kind }; dialog = null; flying = null; told = false; for (const k in keys) keys[k] = false; shop = null; bag = false; drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); }
       if (m.l) boss.l = m.l;
       boss.snaps.push({ ...m, at: performance.now() }); if (boss.snaps.length > 20) boss.snaps.shift();
       if (first) ui();
@@ -35,7 +36,10 @@ function connect(join) {
     }
     else if (m.t === 'bossend') {
       boss = null; door = null; shop = null; leaving = performance.now(); for (const k in keys) keys[k] = false;
-      toast = { text: m.won ? 'You have the troll head! Take it to the goblins.' : 'The troll threw you out. The door stays open: try again.', at: performance.now() };
+      dialog = null;
+      const text = m.kind === 'troll' ? (m.won ? 'You have the troll head! Take it to the goblins.' : 'The troll threw you out. The door stays open: try again.')
+        : m.won ? "You have the god's head! Press T in the arena. Once." : m.left ? 'You walked away with nothing.' : 'You were beaten. The path stays open: try again.';
+      toast = { text, at: performance.now() };
     }
     else if (m.t === 'snap') {
       snaps.push({ at: performance.now(), f: m.f, ar: m.ar, db: m.db, rt: m.rt, sk: m.sk }); if (snaps.length > 20) snaps.shift();
@@ -61,8 +65,13 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
   if (e.code === 'Space' && (state?.phase === 'city' || state?.phase === 'arena')) e.preventDefault(); // Space jumps, it must not press buttons
   if (dialog) { if (!e.repeat) { if (e.code === 'KeyE' || e.code === 'Space') nextLine(); else if (e.code === 'Escape') dialog = null; } return; }
+  const mt = boss?.kind === 'mountain' && boss.snaps.at(-1).mt;
+  if (mt && mt.phase === 'climb') { const k = { KeyA: 'a', KeyD: 'd', KeyQ: 'q', KeyE: 'e' }[e.code]; if (k && !e.repeat) send({ t: 'climb', k }); e.preventDefault(); return; }
+  if (mt && mt.phase === 'throw') { if (e.code === 'KeyE' && !e.repeat) throwAt(...M.LINK_A.map((v, i) => (v + M.LINK_B[i]) / 2)); return; }
+  if (mt && mt.phase === 'choice') { if (e.code === 'Digit1') send({ t: 'choice', fight: true }); if (e.code === 'Digit2') send({ t: 'choice', fight: false }); return; }
   if (MAP[e.code]) { keys[MAP[e.code]] = true; if (free()) sendInput(); }
   if (e.repeat) return;
+  if (e.code === 'KeyT' && state?.phase === 'arena') send({ t: 'beam' });
   if (battling()) {
     if (e.code === 'KeyQ') dash();
     if (e.code === 'KeyG') send({ t: 'summon' });
@@ -86,6 +95,12 @@ let pressed = -1e9, prompt = null;
 function interact() {
   pressed = performance.now();
   if (ritual || performance.now() - unlockAt < Q.UNLOCK.end * 1000) return;
+  if (boss?.kind === 'mountain') {
+    const { mt, f: [me] } = boss.snaps.at(-1);
+    if (mt.phase === 'link' && mt.has) send({ t: 'quest', a: 'climb' });
+    else if (mt.phase === 'loot' && mt.head && Math.abs(me.x - mt.head.x) < 100) { send({ t: 'quest', a: 'head' }); play('lost'); }
+    return;
+  }
   if (boss) {
     const b = boss.snaps.at(-1), me = b.f[0];
     if (b.tr.st === 'dead') { if (!b.took && Math.abs(me.x - b.tr.head) < 100) { send({ t: 'quest', a: 'head' }); play('lost'); } else if (b.took && me.x < 130) send({ t: 'quest', a: 'leave' }); }
@@ -94,7 +109,7 @@ function interact() {
   if (bag) { bag = false; ui(); }
   else if (training) stopTraining();
   else if (!door && nearShop()) enter(nearShop());
-  else if (!door) { if (nearGoblins()) talk(); else if (searchSpot()) return; else if (nearHorse() !== null) catchIt('horse'); else if (nearArch() !== null) { send({ t: 'street', to: nearArch() }); leaving = performance.now(); } }
+  else if (!door) { if (nearGoblins()) talk(); else if (nearOld()) talkOld(); else if (nearPath()) { send({ t: 'godquest', a: 'go' }); leaving = performance.now(); } else if (searchSpot()) return; else if (nearArch() !== null) { send({ t: 'street', to: nearArch() }); leaving = performance.now(); } else if (nearHorse() !== null) catchIt('horse'); }
   else if (door.shop.id === 'cave') { if (useQuest()) return; if (nearRot()) catchIt('rot'); else if (caveLevel === 0 && !climb && room.x < 150) leave(); }
   else if (shop) { shop = null; ui(); }
   else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
@@ -132,7 +147,10 @@ let lastSent = 0;
 addEventListener('mousemove', e => { point(e); const now = performance.now(); if (free() && now - lastSent > 15 && (state?.phase === 'city' || state?.phase === 'arena')) { lastSent = now; sendInput(); } });
 addEventListener('contextmenu', e => { if (e.target === canvas) e.preventDefault(); }); // right button kicks
 addEventListener('mousedown', e => { if (e.button === 2 && e.target === canvas && battling()) { e.preventDefault(); send({ t: 'kick' }); } });
-addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (dialog) return nextLine(); if (prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r) return interact(); if (training) doRep(); else if (!boss && inCave()) mineSwing(true); else if (free()) { fire = true; sendInput(); } });
+addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (dialog) return nextLine();
+  const mt = boss?.kind === 'mountain' && boss.snaps.at(-1).mt;
+  if (mt?.phase === 'throw') return throwAt(mouse.x, mouse.y);
+  if (mt?.phase === 'choice') { if (mouse.y > 250 && mouse.y < 320) send({ t: 'choice', fight: mouse.x < 480 }); return; } if (prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r) return interact(); if (training) doRep(); else if (!boss && inCave()) mineSwing(true); else if (free()) { fire = true; sendInput(); } });
 addEventListener('pointerup', () => { if (fire) { fire = false; sendInput(); } });
 setInterval(() => free() && (state?.phase === 'city' || state?.phase === 'arena') && sendInput(), 33);
 
@@ -145,14 +163,30 @@ function talk() {
   dialog = { key, lines: Q.TALK[key], i: 0, at: performance.now() };
   for (const k in keys) keys[k] = false; fire = false; sendInput(); play('drink');
 }
+const godQuest = () => state?.god || {};
+const godMine = () => godQuest().owner === you;
+const townAt = () => state?.phase === 'city' && !door ? snaps.at(-1)?.f[you] : null;
+const nearOld = () => { const me = townAt(); return !!me && godQuest().stage !== 'done' && Math.abs(me.x - OLD_GOD.x) < 75; };
+const nearPath = () => { const me = townAt(); return !!me && godMine() && ['mountain', 'god'].includes(godQuest().stage) && Math.abs(me.x - MOUNTAIN_PATH.x) < 75; };
+function say(key) {
+  dialog = { key, lines: Q.TALK[key], i: 0, at: performance.now() };
+  for (const k in keys) keys[k] = false; fire = false; sendInput(); play('drink');
+}
+const talkOld = () => say(godQuest().owner === null ? 'god_offer' : !godMine() ? 'god_busy' : 'god_wait');
+function throwAt(x, y) {
+  if (flying) return;
+  if (M.offLine(x, y) > 40) { toast = { text: 'Missed! Aim at the glowing line.', at: performance.now() }; return; }
+  flying = { x, y, at: performance.now(), p: 0 }; play('shoot'); setTimeout(() => send({ t: 'throw' }), 750);
+}
 function nextLine() {
   if (Q.typed(dialog) < dialog.lines[dialog.i][1].length) { dialog.at = -1e9; return; }
   if (dialog.i < dialog.lines.length - 1) { dialog.i++; dialog.at = performance.now(); return; }
   if (dialog.key === 'offer') send({ t: 'quest', a: 'accept' });
+  if (dialog.key === 'god_offer') send({ t: 'godquest', a: 'accept' });
   if (dialog.key === 'reward') { send({ t: 'quest', a: 'turnin' }); toast = { text: 'You got the two goblin blades! Press G in battle.', at: performance.now() }; }
   dialog = null;
 }
-const atDoor = () => !climb && questMine() && caveLevel === DOOR.level && room.x > Q.DOOR_STAND - 70 && ['crystal', 'door', 'open'].includes(quest().stage);
+const atDoor = () => !climb && questMine() && caveLevel === DOOR.level && room.x > Q.DOOR_STAND - 180 && ['crystal', 'door', 'open'].includes(quest().stage);
 const inStreet = x => x >= STREET.x0;
 // which way the archway next to you leads: 1 into the Old Street, 0 back, null = none
 function nearArch() {
@@ -394,27 +428,48 @@ function witchHtml(l) {
 }
 const itemName = type => (ARMOR[type] || WEAPONS[type]).name;
 const itemPic = type => { const icon = ARMOR[type]?.icon || (/axe|staff/.test(type) ? type : null); return icon ? `<img class="mini" src="${url(icon)}" alt="">` : ''; };
+// Equipment: you on the left, eight squares on the right. Click a square to take it off, a backpack item to put it on.
+const SQUARES = [ // [label, what is in it: [type, durability, slot to take off]]
+  ['Head', l => [['helmet']]], ['Torso', l => [['chest']]], ['Left shoulder', l => [['bracersL']]], ['Right shoulder', l => [['bracersR']]],
+  ['Legs', l => [['greaves'], ['boots']]], ['Left weapon', l => [['armL']]], ['Right weapon', l => [['armR']]],
+];
+function square(label, items) {
+  return `<div class="sq${items.length ? ' full' : ''}"><small>${label}</small><div>` + items.map(it =>
+    `<button title="${it.name}${it.off ? ' - take off' : ''}" ${it.off ? `data-off="${it.off}"` : 'disabled'}><img src="${itemIcon(it.type)}" alt="${it.name}">${it.note ? `<i>${it.note}</i>` : ''}</button>`).join('') +
+    `</div><span>${items.map(it => it.name).join('<br>') || 'empty'}</span></div>`;
+}
 function bagHtml(l) {
-  const row = (label, what, buttons) => `<div class="row"><span><small>${label}</small> ${what}</span><span>${buttons}</span></div>`;
-  const worn = (slot, label, item) => row(label, item && item.dur > 0 ? `${itemPic(item.type)}<b>${itemName(item.type)}</b> <small>${Math.ceil(item.dur)}</small>` : '<small>—</small>',
-    item && item.dur > 0 ? `<button class="go" data-off="${slot}" ${l.backpack.length >= BACKPACK ? 'disabled' : ''}>Take off</button>` : '');
+  const full = l.backpack.length >= BACKPACK;
+  const worn = slot => { const it = slot.startsWith('arm') ? l.weapons[slot] : l.armor[slot];
+    return it && it.dur > 0 ? [{ type: it.type, name: itemName(it.type), note: Math.ceil(it.dur), off: full ? '' : slot }] : []; };
+  const second = [...(l.bow ? [{ type: 'bow', name: 'Bow (F)', note: l.arrows }] : []), ...(l.godHead ? [{ type: 'god_head', name: "God's head (T)" }] : [])];
   const fits = (type, side) => ARMOR[type] ? !(isCentaur(l) && ['greaves', 'boots'].includes(ARMOR[type].slot)) : l.body['arm' + side] && l.body['arm' + side] !== 'rot';
   const use = (it, i, side, label) => `<button class="go" data-use="${i}" data-side="${side}" ${fits(it.type, side) ? '' : 'disabled'}>${label}</button>`;
   const hands = it => !ARMOR[it.type] || ARMOR[it.type].sided;
-  return `<h2>Equipment · ${weightOf(l)} kg</h2>` +
-    worn('armL', 'Left hand', l.weapons.armL) + worn('armR', 'Right hand', l.weapons.armR) + '<button data-swaphands>Swap hands</button>' +
-    ['helmet', 'chest', 'greaves', 'boots', 'bracersL', 'bracersR'].map(k => worn(k, k.startsWith('bracers') ? (k.endsWith('L') ? 'Left shoulder' : 'Right shoulder') : k, l.armor[k])).join('') +
-    `<h3>Backpack ${l.backpack.length}/${BACKPACK}</h3>` + (l.backpack.map((it, i) => row('', `${itemPic(it.type)}<b>${itemName(it.type)}</b> <small>${Math.ceil(it.dur)}</small>`,
-      hands(it) ? use(it, i, 'L', 'Left') + use(it, i, 'R', 'Right') : use(it, i, 'R', 'Wear'))).join('') || '<small>empty: things you replace end up here</small>') +
-    `<p><small>Potions: ${l.potions.heal} healing, ${l.potions.rage} strength, ${l.potions.speed} speed</small></p><button data-close>Close (I)</button>`;
+  return `<h2>Equipment · ${weightOf(l)} kg</h2><div class="gear"><canvas id="doll" width="180" height="300"></canvas><div class="squares">` +
+    SQUARES.map(([label, slots]) => square(label, slots(l).flatMap(([slot]) => worn(slot)))).join('') + square('Second gear', second) +
+    `</div></div><button data-swaphands>Swap hands</button>` +
+    `<h3>Backpack ${l.backpack.length}/${BACKPACK}</h3><div class="pack">` + (l.backpack.map((it, i) =>
+      `<div class="sq full"><div><img src="${itemIcon(it.type)}" alt=""></div><span>${itemName(it.type)} ${Math.ceil(it.dur)}</span>` +
+      (hands(it) ? use(it, i, 'L', 'L') + use(it, i, 'R', 'R') : use(it, i, 'R', 'Wear')) + '</div>').join('') || '<small>empty: things you replace end up here</small>') +
+    `</div><p><small>Potions: ${l.potions.heal} healing, ${l.potions.rage} strength, ${l.potions.speed} speed</small></p><button data-close>Close (I)</button>`;
+}
+// yourself, wearing what is in the squares
+function drawDoll(l) {
+  const c = $('doll'), x = c.getContext('2d'), h = isCentaur(l) ? 65 : 45;
+  x.imageSmoothingEnabled = false;
+  const arms = Object.fromEntries(['armL', 'armR'].filter(a => l.body[a]).map(a => [a, [a === 'armL' ? 2.1 : 1.05, l.weapons[a]?.dur > 0 ? l.weapons[a].type : 'fist']]));
+  x.save(); x.translate(90, 285); x.scale(2.3, 2.3);
+  drawFighter(x, { x: 0, y: -h, h, z: 0, f: 1, g: true, vx: 0, an: 0, frame: 0, dead: false, bow: false, noLabel: true, act: null, rooted: 0, parts: Object.fromEntries(PARTS.map(p => [p, l.body[p] ? 1 : 0])), arms }, l, you, false);
+  x.restore();
 }
 function drawShop() {
   const el = $('shop'), me = state?.players[you];
   if (state?.phase !== 'city') { shop = null; door = null; bag = false; }
   el.hidden = !shop && !bag; if (el.hidden) { shopKey = ''; return; }
-  const key = JSON.stringify([bag, shop?.id, me.backpack, me.caught, me.potions, me.money, me.weapons, me.armor, me.bow, me.train, me.reps, me.body, me.ores, page, tab, hand]);
+  const key = JSON.stringify([bag, shop?.id, me.backpack, me.caught, me.potions, me.money, me.weapons, me.armor, me.bow, me.arrows, me.godHead, me.train, me.reps, me.body, me.ores, page, tab, hand]);
   if (key === shopKey) return; shopKey = key;
-  if (bag) { el.className = 'panel bag'; el.innerHTML = bagHtml(me); return; }
+  if (bag) { el.className = 'panel bag'; el.innerHTML = bagHtml(me); drawDoll(me); return; }
   if (shop.id === 'alch' && tab === HEAL_TAB) { el.className = 'panel'; el.innerHTML = healHtml(me); return; }
   const stock = !!STOCK[shop.id];
   el.className = 'panel' + (stock ? ' smith' : '');
@@ -475,11 +530,11 @@ function hud() {
     }).join('');
     const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${WEAPONS[w.type].name} ${Math.ceil(w.dur)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
     const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
-    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${rootArm(l) ? ' · R: roots' : ''}${Object.values(l.weapons).some(w => w?.type === 'goblin_blade') ? ' · G: skeletons' : ''}${l.bow ? ' · arrows ' + l.arrows : ''}
+    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${rootArm(l) ? ' · R: roots' : ''}${Object.values(l.weapons).some(w => w?.type === 'goblin_blade') ? ' · G: skeletons' : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · T: god's head" : ''}
       <div class="bar"><i style="width:${s ? 100 * s.hp / s.max : 100}%"></i></div>
       <div class="parts">${parts}</div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div>`;
   };
-  const mid = state.paused ? 'Rival disconnected…' : boss ? 'BOSS FIGHT' : quest().stage === 'fight' ? `Rival fights the troll<br>${state.time}s (stopped)` : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
+  const mid = state.paused ? 'Rival disconnected…' : boss ? 'BOSS FIGHT' : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? `Rival is in the mountains<br>${state.time}s (stopped)` : quest().stage === 'fight' ? `Rival fights the troll<br>${state.time}s (stopped)` : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
   $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
 }
 setInterval(hud, 200);
@@ -520,6 +575,92 @@ function fighter(s, l, i, me) {
   if (s.dash) for (let k = 3; k; k--) { ctx.save(); ctx.globalAlpha *= 0.12 * (4 - k); drawFighter(ctx, { ...s, x: s.x - s.dash * k * 30, noLabel: true }, l, i, false); ctx.restore(); }
   drawFighter(ctx, s, l, i, me);
 }
+const TOP_BACK = WORLD.ground + LANE.min - 16;
+let flying = null, told = false;
+// you, seen while hanging on the golem or standing on his shoulder
+function climber(x, y, hand, scale = 1.7) {
+  const l = boss.l, up = k => !hand ? -1.57 : (k === 'armL') === (hand === 'a') ? -1.7 : -0.5;
+  const arms = Object.fromEntries(Object.keys(boss.snaps.at(-1).f[0].arms).map(k => [k, [up(k) - (k === 'armL' ? 0.25 : -0.25), 'fist']]));
+  const h = isCentaur(l) ? 65 : 45, me = boss.snaps.at(-1).f[0];
+  ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+  drawFighter(ctx, { ...me, x: 0, y: -h, z: 0, h, f: 1, g: true, vx: 0, an: 0, down: 0, dead: false, bow: false, noLabel: true, rooted: 0, kick: 0, dash: 0, arms }, l, you, true);
+  ctx.restore();
+}
+function mountainFrame(t) {
+  const list = boss.snaps, b = list.at(-1), prev = list.at(-2) || b, mt = b.mt, was = prev.mt, l = boss.l;
+  const k = b.at === prev.at ? 1 : Math.max(0, Math.min(1, (t - DELAY - prev.at) / (b.at - prev.at)));
+  const me = sample(list)[0];
+  if (mt.phase === 'climb') { M.drawClimb(ctx, mt.climb, t, climber); return; }
+  if (mt.phase === 'throw') {
+    if (flying) flying.p = Math.min(1, (t - flying.at) / 700);
+    M.drawThrow(ctx, t, flying, (x, y) => climber(x, y, flying ? 'a' : null));
+    if (toast && t - toast.at < 1500) { ctx.fillStyle = '#ea5648'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(toast.text, 480, 440); }
+    return;
+  }
+  const shake = Math.max(0, 1 - (t - quake) / 350) * 9;
+  ctx.save(); ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  M.drawPlace(ctx); M.drawThrone(ctx);
+  blood([], []);
+  const golems = mt.golems.map((g, i) => ({ ...g, x: was.golems[i] ? lerp(was.golems[i].x, g.x, k) : g.x, z: was.golems[i] ? lerp(was.golems[i].z, g.z, k) : g.z }));
+  const god = mt.god && { ...mt.god, x: was.god ? lerp(was.god.x, mt.god.x, k) : mt.god.x, z: was.god ? lerp(was.god.z, mt.god.z, k) : mt.god.z };
+  const attack = mt.atk && golems[mt.atk.g] ? mt.atk : null;
+  if (attack) M.golemWarning(ctx, golems[attack.g], attack, t);
+  const fighterNow = () => {
+    ctx.fillStyle = 'rgba(10,5,15,0.3)'; ctx.beginPath(); ctx.ellipse(me.x, WORLD.ground + me.z, 26, 6, 0, 0, Math.PI * 2); ctx.fill();
+    fighter(predictArm(me, t), l, you, true);
+    if (mt.has) M.drawRune(ctx, me.x, me.y + me.z - 100, 0.6, t);
+  };
+  const things = [[me.z, fighterNow], ...(b.sk || []).map(s => [s[1], () => Q.drawSkeleton(ctx, s, t)])];
+  if (mt.phase === 'link' || mt.phase === 'fight') golems.forEach((g, i) => things.push([g.z, () => M.drawGolem(ctx, g, attack?.g === i ? attack : null, t, Math.abs(g.x - (was.golems[i]?.x ?? g.x)) > 0.1)]));
+  if (mt.box) things.push([mt.box.z, () => M.drawBox(ctx, mt.box, t)]);
+  if (mt.rune) things.push([mt.rune.z, () => M.drawRune(ctx, mt.rune.x, WORLD.ground + mt.rune.z, 1.1, t)]);
+  if (god) things.push([god.z, () => M.drawGod(ctx, god, t)]);
+  if (mt.phase === 'absorb' || mt.phase === 'choice') { // the old man walks in, takes the throne and takes it all back
+    const p = mt.phase === 'choice' ? 9 : mt.pt, y = TOP_BACK + 14, throne = { x: 480, y: 26, z: y - WORLD.ground, face: 1, st: 'idle', t: 0 };
+    golems.forEach(g => things.push([g.z, () => M.drawGolem(ctx, g, null, t, false)]));
+    things.push([-99, () => {
+      if (p < 2.4) {
+        const x = lerp(-40, 480, Math.min(1, p / 1.4)), s = art('oldman'), w = s.width / s.u * 2.2, h = s.height / s.u * 2.2;
+        ctx.drawImage(s, x - w / 2, y - h - 36 + (p < 1.4 ? Math.sin(t / 90) * 3 : 0), w, h);
+        if (p > 1.4) for (const g of golems) M.drawLink(ctx, g.x, WORLD.ground + g.z - 40, x, y - 80, t);
+      } else M.drawGod(ctx, throne, t);
+      if (p > 2.2 && p < 2.8) { ctx.fillStyle = `rgba(255,255,255,${1 - Math.abs(p - 2.4) * 2.5})`; ctx.fillRect(0, 0, WORLD.w, WORLD.h); }
+    }]);
+  }
+  if (mt.head) things.push([mt.head.z, () => {
+    M.drawGodHead(ctx, mt.head.x, WORLD.ground + mt.head.z, 2.2);
+    if (Math.abs(me.x - mt.head.x) < 100) button(mt.head.x, WORLD.ground + mt.head.z - 140);
+  }]);
+  for (const [x, z, dir] of b.rt) roots(ctx, x, WORLD.ground + z, dir);
+  for (const [, paint] of things.sort((a, c) => a[0] - c[0])) paint();
+  if (mt.phase === 'link' && golems.length === 2) M.drawLink(ctx, golems[0].x, WORLD.ground + golems[0].z - 150, golems[1].x, WORLD.ground + golems[1].z - 150, t);
+  for (const [x, y, a, kind] of b.ar) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
+  if (mt.phase === 'god') { M.godWarningAndThunder(ctx, god, t); M.drawEnergyWaves(ctx, b.wv); }
+  else Q.drawRocks(ctx, [], b.wv, t);
+  M.drawBolts(ctx, b.bl);
+  ctx.restore();
+  M.drawBars(ctx, mt, mt.left);
+  ctx.textAlign = 'center'; ctx.font = 'bold 17px monospace';
+  const tip = text => { ctx.fillStyle = '#15151f'; ctx.fillText(text, 482, 522); ctx.fillStyle = '#ffe03a'; ctx.fillText(text, 480, 520); };
+  if (mt.phase === 'link') {
+    const near = golems.some(g => Math.abs(me.x - g.x) < 130 && Math.abs(me.z - g.z) <= 45);
+    tip(mt.box ? 'The golems are linked: nothing hurts them. Smash the box!' : !mt.has ? 'Take the red rune' : near ? 'E: climb the golem' : 'Get close to a golem and climb it');
+    if (mt.has && near) button(me.x, WORLD.ground + me.z - 190);
+  }
+  if (mt.phase === 'fight' && b.mt.pt < 3) tip('The line is cut! Now they can be hurt.');
+  if ((god?.st === 'stun')) { ctx.fillStyle = '#ffe03a'; ctx.fillText('NOW HIT HIM!', 480, 154); }
+  if (mt.phase === 'loot') tip(mt.took ? 'His head is yours.' : "Take the god's head (E)");
+  if (mt.phase === 'choice') {
+    if (!told) { told = true; say('god_lie'); }
+    if (!dialog) {
+      for (const [x, label, help, color] of [[140, '1: Fight the god', 'win his head', '#8b3f5c'], [500, '2: Go home', 'with nothing', '#43434f']]) {
+        ctx.fillStyle = '#15151f'; ctx.fillRect(x, 250, 320, 70); ctx.fillStyle = color; ctx.fillRect(x + 4, 254, 312, 62);
+        ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 22px monospace'; ctx.fillText(label, x + 160, 282); ctx.font = 'bold 13px monospace'; ctx.fillText(help, x + 160, 303);
+      }
+    }
+  }
+  if (me.dead) { ctx.fillStyle = '#ea5648'; ctx.font = 'bold 44px monospace'; ctx.fillText('KNOCKED OUT', 480, 230); }
+}
 function bossFrame(t) {
   const list = boss.snaps, b = list.at(-1), prev = list.at(-2) || b, l = boss.l;
   const me = sample(list)[0], k = b.at === prev.at ? 1 : Math.max(0, Math.min(1, (t - DELAY - prev.at) / (b.at - prev.at)));
@@ -559,7 +700,7 @@ function frame() {
   prompt = null;
   if (state) repHud();
   const f = state && sample(snaps), t = performance.now();
-  if (boss) bossFrame(t);
+  if (boss) boss.kind === 'mountain' ? mountainFrame(t) : bossFrame(t);
   else if (inRoom()) {
     if (door.shop.id !== 'cave') drawInterior(ctx, door.shop);
     const dt = Math.min(0.05, (t - (room.t || t)) / 1000); room.t = t;
@@ -602,6 +743,7 @@ function frame() {
         Q.drawArch(ctx);
         if (questMine() && quest().stage === 'crystal') for (const c of quest().crystals) if (searched.has(c.x)) Q.drawCrystal(ctx, c, WORLD.ground, t);
         Q.drawGoblins(ctx, t, quest().owner === null || (questMine() && quest().stage === 'head'));
+        Q.drawOldGod(ctx, t, godQuest().owner === null, godQuest().stage === 'done');
         const x = wildHorse();
         if (x !== null) { const v = horseSpeed(townTime(), you); ctx.save(); ctx.translate(x, WORLD.ground); horse(ctx, { an: x / 14, gait: Math.abs(v) < 20 ? 'stand' : Math.abs(v) > 80 ? 'run' : 'walk', dir: Math.sign(v) }); ctx.restore(); }
         drawPets(f, t);
@@ -617,6 +759,7 @@ function frame() {
         else if (i === you) s = predictArm(s, t);
         fighter(city ? carrying(s, i) : s, state.players[i], i, i === you); ctx.globalAlpha = 1;
       }
+      if (!city) f.forEach(s => { if (s.beam !== undefined) M.drawBeam(ctx, s, s.beam, t); });
       const other = f[1 - you];
       if (other.inside) { const s = SHOPS.find(s => s.id === other.inside); ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText('Rival is inside', s.x, 295); }
       for (const s of snap.sk || []) Q.drawSkeleton(ctx, s, t);
@@ -625,6 +768,8 @@ function frame() {
       for (const [x, y, a, kind] of snap.ar || []) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
       ctx.restore();
       if (nearGoblins() && !dialog) button(GOBLINS.x - cam, 260);
+      else if (nearOld() && !dialog) button(OLD_GOD.x - cam, 280);
+      else if (nearPath()) button(MOUNTAIN_PATH.x - cam, 290);
       else if (city && nearSpot() !== null) button(nearSpot() - cam, 250);
       else if (city && nearArch() !== null) button((nearArch() ? STREET.arch : STREET_EXIT) - cam, 190);
       if (!door && !near && nearHorse() !== null) button(nearHorse() - cam, 300);

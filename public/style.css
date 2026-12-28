@@ -49,3 +49,20 @@ button.ex span,#rep span{position:relative;text-shadow:1px 1px #15151f}
 #rep{width:300px;height:56px;font-size:20px;text-align:center;border-color:#f4e3c1;margin:0}
 #workout #stop{margin:0}
 .ore{display:inline-flex;align-items:center;gap:4px}.ore img,#shop .ore img{height:24px;width:auto}
+/* equipment: you on the left, eight squares on the right */
+#shop.bag{width:min(96%,620px);max-height:99%}
+.bag h2{margin:0 0 4px}
+.gear{display:flex;gap:10px;justify-content:center;align-items:center}
+#doll{width:30%;max-width:170px;background:#272736;border:3px solid #15151f;cursor:default}
+.squares{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}
+.sq{background:#272736;border:3px solid #15151f;padding:3px;display:flex;flex-direction:column;align-items:center;min-height:96px;font-size:10px;line-height:1.1}
+.sq.full{border-color:#f4a65e}
+.sq>div{display:flex;gap:2px;justify-content:center;align-items:center;min-height:52px}
+.sq button{position:relative;background:none;border:0;padding:0;margin:0}
+.sq button:disabled{opacity:1}
+#shop .sq img{width:52px;height:52px;object-fit:contain}
+#shop .sq button+button img,#shop .sq button:has(+button) img{width:34px}
+.sq i{position:absolute;right:0;bottom:0;background:#15151f;font-style:normal;font-size:9px;padding:0 2px;color:#f4e3c1}
+.pack{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.pack .sq{width:70px;min-height:0}.pack .sq button.go{background:#3ca370;padding:1px 6px;margin:1px;min-width:0;border:2px solid #15151f;font-size:10px}
+.pack .sq button:disabled{opacity:.4}

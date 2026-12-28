@@ -2,7 +2,7 @@
   "name": "gladiator-arena",
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "start": "node server/index.js", "test": "node test/cave.js && node test/weight.js && node test/witch.js && node test/features.js && node test/bow.js && node test/quest.js && node test/match.js" },
+  "scripts": { "start": "node server/index.js", "test": "node test/cave.js && node test/weight.js && node test/witch.js && node test/features.js && node test/bow.js && node test/quest.js && node test/god.js && node test/match.js" },
   "engines": { "node": ">=20" },
   "dependencies": { "planck": "^1.0.0", "ws": "^8.0.0" }
 }

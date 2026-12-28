@@ -78,3 +78,27 @@ Sword, hammer, spear, shield, armor, the colosseum, the sand and city ground, an
 - Losing costs nothing and the door stays open. A fight lasts 3 minutes at most.
 - Kill him, take the head (E), leave through the left door and talk to the goblins: two goblin blades. Holding one, G summons two skeletons once per battle.
 - All troll and skeleton numbers are in shared/data.js. To use your own skeleton art, add public/override/skeleton.png.
+
+## The fallen god
+One player per match can take this job. It runs beside the town, like the troll: your town clock stops while you are away.
+
+1. Go through the archway to the Old Street and talk (E) to the old man.
+2. Take the path to the mountains at the far end of that street.
+3. The two golems are linked and can't be hurt. Smash the box, pick up the red rune.
+4. Stand by a golem and press E to climb. **A / D** in turns climb, **Q / E** swing out of the way of his fist.
+5. At the top, click the line between the golems to throw the rune, then fight them.
+6. The god takes his power back and admits he lied. **1** fights him, **2** goes home with nothing.
+
+| Attack | Way out |
+| --- | --- |
+| Golem stomp | jump |
+| Golem hand smash | leave the red area |
+| Golem eye laser | weapon or shield, facing him |
+| Thunder blast | crouch (C) |
+| Energy dash | step off the line, jump or dash |
+| Energy waves | jump |
+
+Beating the god gives you his head. **T** in the arena fires it, once. A rival with no weapon or shield turned towards you
+is burnt away. With a weapon they keep head, torso and that arm; with a shield, head, torso and both arms. The rest burns off.
+
+Numbers to tune are `GOLEMS`, `GOD` and `BEAM` in `shared/data.js`.

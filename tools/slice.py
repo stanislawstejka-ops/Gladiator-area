@@ -202,4 +202,21 @@ for y in range(0, pic.height):
         if pic.getpixel((x, y))[3] and max(pic.getpixel((x, y))[:3]) < 40: ImageDraw.floodfill(pic, (x, y), (0, 0, 0, 0), thresh=60)
 save(pic, 'goblin_blade', 1)
 
+# ---- the fallen god: golems, the god himself and the place in the mountains ----
+def cut_parts(sheet_name, boxes):
+    pic = small(sheet_name)
+    for name, box in boxes.items(): save(pic.crop(box), name, 1)
+cut_parts('golem', dict(golem_body=(2, 2, 54, 72), golem_arm=(58, 21, 81, 81), golem_leg=(86, 11, 117, 72), golem_wave=(5, 93, 71, 115), red_rune=(76, 85, 118, 123)))
+cut_parts('god', dict(god_body=(18, 0, 39, 41), god_armL=(2, 7, 13, 38), god_armR=(45, 7, 56, 35), god_bolt=(5, 46, 17, 76), god_head=(42, 40, 69, 90),
+    god_talk0=(9, 92, 33, 120), god_talk1=(44, 93, 68, 121), oldman=(76, 9, 106, 50), oldman_talk0=(85, 54, 106, 77), oldman_talk1=(87, 82, 108, 105)))
+place = small('godplace').crop((0, 17, 128, 110))  # without the black bars
+save_chest = place.crop((0, 78, 19, 93))
+floor = place.getpixel((64, 75))
+for x in range(save_chest.width):
+    for y in range(save_chest.height):
+        if save_chest.getpixel((x, y))[:3] == floor[:3]: save_chest.putpixel((x, y), (0, 0, 0, 0))
+save(save_chest, 'chest_box', 1)
+ImageDraw.Draw(place).rectangle((0, 76, 20, 92), fill=floor)  # the chest is its own sprite: it can be smashed
+place.save(f'{out}/godplace.png')
+
 packer.pack(out)

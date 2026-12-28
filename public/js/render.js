@@ -1,4 +1,4 @@
-import { WORLD, CITY, SHOPS, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf } from '/shared/data.js';
+import { WORLD, CITY, SHOPS, ARMOR, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf } from '/shared/data.js';
 
 import { loadSprites, url } from './sprites.js';
 import { drawTown, townsfolk } from './town.js';
@@ -363,6 +363,25 @@ export function drawScene(ctx, phase, cam = 0) {
     ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 17px monospace'; ctx.textAlign = 'center'; ctx.fillText(s.name, s.x - cam, 271);
   }
   drawFolk(ctx, cam);
+}
+
+// a house standing on the street, its door step on the ground
+export function drawBuilding(ctx, sprite, x, scale) {
+  const im = img[sprite], w = im.width / im.u * scale, h = im.height / im.u * scale;
+  if (x + w / 2 < 0 || x - w / 2 > WORLD.w) return;
+  ctx.drawImage(im, x - w / 2, WORLD.ground + 2 - baseRow(im) * scale, w, h);
+}
+// a little picture of anything you can wear or hold, for the equipment squares
+const icons = new Map();
+export function itemIcon(type) {
+  if (!icons.has(type)) {
+    const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
+    const name = ARMOR[type]?.icon || (type === 'bow' ? 'bow0' : type === 'god_head' ? 'god_head' : /axe|staff|goblin/.test(type) ? type : null);
+    if (name) { const s = img[name], k = Math.min(56 / s.width, 56 / s.height), w = s.width * k, h = s.height * k; x.drawImage(s, 32 - w / 2, 32 - h / 2, w, h); }
+    else if (weapons[type]) { const s = weapons[type], [w, h] = WSIZE[type], k = Math.min(1.5, 70 / w); x.translate(32, 32); x.rotate(type === 'shield' ? 0 : -Math.PI / 4); x.drawImage(s, -w * k / 2, -h * k / 2, w * k, h * k); }
+    icons.set(type, c.toDataURL());
+  }
+  return icons.get(type);
 }
 
 // A severed limb lying around, still holding its weapon.

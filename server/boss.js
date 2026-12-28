@@ -143,6 +143,7 @@ export class BossFight extends Fight {
     });
   }
 
+  fightStep() { Fight.prototype.step.call(this); } // the ordinary physics and damage, without the troll
   step() {
     const f = this.me;
     super.step();

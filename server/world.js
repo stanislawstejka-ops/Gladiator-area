@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -252,6 +252,49 @@ export class Fight {
     f.swapAt = this.time;
   }
 
+  // ---- the fallen god's head: one beam that fills the whole arena ----
+  headBeam(i) {
+    const f = this.f[i];
+    if (!this.combat || this.f.length < 2 || f.dead || f.down || f.beam != null || !f.l.godHead) return;
+    f.l.godHead = false; f.beam = 0; f.beamDone = false; f.draw = 0;
+    this.events.push({ s: 'roar', x: f.root.getPosition().x * S, y: f.root.getPosition().y * S - 60 });
+  }
+  // Holding up a shield or a weapon towards where the danger comes from (mouse on that side).
+  guard(f, fromX) {
+    if (f.dead || f.down || f.bow || (fromX - f.root.getPosition().x * S) * f.facing < 0) return null;
+    if (Object.values(f.arms).some(a => a.w === 'shield')) return 'shield';
+    const a = f.arms[f.active];
+    return a && a.w !== 'fist' ? 'weapon' : null;
+  }
+  burn(def, part) {
+    if (!(def.parts[part] > 0)) return;
+    def.parts[part] = 0;
+    this.events.push({ s: 'lost', x: def.root.getPosition().x * S, y: def.root.getPosition().y * S + def.z - 30, z: def.z, part, who: def.i });
+    if (!part.startsWith('arm') && !part.startsWith('leg')) return;
+    this.sever(def, part, null); (def.l.lost ||= {})[part] = def.l.body[part]; def.l.body[part] = null;
+    if (part.startsWith('arm')) { this.removeArm(def, part); if (def.bow) this.setBow(def, false); }
+  }
+  beamHits(f) {
+    const def = this.f[1 - f.i];
+    this.events.push({ s: 'quake', x: WORLD.w / 2, y: WORLD.ground });
+    if (def.dead) return;
+    const held = this.guard(def, f.root.getPosition().x * S);
+    if (!held) { for (const p of PARTS) this.burn(def, p); def.hp = 0; def.dead = true; return; }
+    // what you hide behind your guard survives; everything sticking out burns off, but you live
+    const keep = held === 'shield' ? ['armL', 'armR'] : [def.active];
+    for (const p of ['legL', 'legR', 'armL', 'armR']) if (!keep.includes(p)) this.burn(def, p);
+    def.hp = Math.max(1, Math.round(def.hp * 0.7));
+    this.events.push({ s: 'metal', x: def.root.getPosition().x * S, y: def.root.getPosition().y * S - 40, d: 0 });
+  }
+  beams() {
+    for (const f of this.f) {
+      if (f.beam == null) continue;
+      f.beam += DT;
+      if (!f.beamDone && f.beam >= BEAM.charge) { f.beamDone = true; this.beamHits(f); }
+      if (f.beam >= BEAM.charge + BEAM.fire || f.dead) f.beam = null;
+    }
+  }
+
   // ---- skeletons summoned with the goblin blades ----
   summon(i) {
     const f = this.f[i];
@@ -391,7 +434,7 @@ export class Fight {
     const k = f.keys, v = f.root.getLinearVelocity(), n = this.legs(f);
     const gy = WORLD.ground / S;
     f.grounded = f.root.getPosition().y + f.h >= gy - 0.08;
-    const held = f.rooted > 0; f.rooted = Math.max(0, f.rooted - DT);
+    const held = f.rooted > 0 || f.beam != null; f.rooted = Math.max(0, f.rooted - DT);
     const dir = f.dead || f.down || held ? 0 : (k.d ? 1 : 0) - (k.a ? 1 : 0);
     const legStr = (this.strength(f, 'legL') + this.strength(f, 'legR')) / (n || 1);
     const armStr = Math.max(this.strength(f, 'armL'), this.strength(f, 'armR'));
@@ -537,6 +580,7 @@ export class Fight {
       const p = f.root.getPosition(), floor = WORLD.ground / S - f.h;
       if (p.y > floor + 0.04) { this.moveTo(f, Vec2(p.x, floor)); const v = f.root.getLinearVelocity(); f.root.setLinearVelocity(Vec2(v.x, Math.min(0, v.y))); }
     }
+    this.beams();
     this.moveMinions();
     this.flyArrows();
   }
@@ -561,7 +605,7 @@ export class Fight {
     return this.f.map(f => ({
       x: r(f.root.getPosition().x * S), z: Math.round(f.z), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
       g: f.grounded, inside: f.inside || null, cast: f.cast > 0.45, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
-      down: f.down ? f.down.dir : 0, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
+      down: f.down ? f.down.dir : 0, beam: f.beam != null ? r(f.beam) : undefined, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
       kick: f.kickAt !== null && this.time - f.kickAt < KICK.time ? r((this.time - f.kickAt) / KICK.time) : 0,
       arms: Object.fromEntries(Object.entries(f.arms).map(([s, a]) => [s, [r(a.body.getAngle()), a.w]])),
     }));

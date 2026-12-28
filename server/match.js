@@ -2,12 +2,13 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { Fight } from './world.js';
 import { BossFight } from './boss.js';
-import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS, STREET, STREET_EXIT } from '../shared/data.js';
+import { MountainFight } from './mountain.js';
+import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH } from '../shared/data.js';
 
 const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
   body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
   potions: { heal: 0, rage: 0, speed: 0 }, mana: 0, bow: false, arrows: 0, ores: noOres(),
-  lost: {}, backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
+  godHead: false, lost: {}, backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
 
 // Random ores for every cave level, scattered over the floor, the back wall and the ceiling.
 // x is across the screen, y is the height of the ore's centre above that level's floor, rot its angle.
@@ -36,10 +37,14 @@ export function spawnCave() {
 
 // One goblin quest per match, for whoever takes it first: offer -> crystal -> door -> open -> fight -> head -> done
 const newQuest = () => ({ owner: null, stage: 'offer', crystals: null });
+// The fallen god, also one per match: offer -> mountain (golems) -> god (if you chose to fight him) -> done
+const newGodQuest = () => ({ owner: null, stage: 'offer' });
 
 export class Match {
-  constructor(code, onEmpty) { this.code = code; this.players = []; this.phase = 'lobby'; this.timer = 0; this.tick = 0; this.boss = null; this.quest = newQuest(); this.onEmpty = onEmpty;
+  constructor(code, onEmpty) { this.code = code; this.players = []; this.phase = 'lobby'; this.timer = 0; this.tick = 0; this.bosses = [null, null]; this.quest = newQuest(); this.god = newGodQuest(); this.onEmpty = onEmpty;
     this.loop = setInterval(() => this.update(), 1000 / 60); }
+
+  get boss() { return this.bosses.find(Boolean) || null; } // somebody is off fighting a boss
 
   join(ws, token) {
     let p = this.players.find(q => q.token === token);
@@ -48,7 +53,7 @@ export class Match {
       if (this.players.length >= 2) return null;
       p = { ws, token: randomUUID(), l: fresh(), gone: 0 }; this.players.push(p);
     }
-    if (this.boss) this.boss.sent = null; // a rejoining player needs the gear again
+    for (const b of this.bosses) if (b) b.sent = null; // a rejoining player needs the gear again
     this.send(p, { t: 'joined', code: this.code, you: this.players.indexOf(p), token: p.token });
     if (this.phase === 'lobby' && this.players.length === 2) this.city(); else this.sync();
     return p;
@@ -60,7 +65,7 @@ export class Match {
   all(msg) { for (const p of this.players) this.send(p, msg); }
   sync() {
     this.all({ t: 'state', phase: this.phase, time: Math.ceil(this.timer), paused: this.paused(), winner: this.result ?? null, age: this.phase === 'city' ? this.townTime() : 0,
-      champion: this.champion ?? null, quest: this.quest, players: this.players.map(p => p.l) });
+      champion: this.champion ?? null, quest: this.quest, god: this.god, away: this.bosses.findIndex(Boolean), players: this.players.map(p => p.l) });
   }
   paused() { return this.phase !== 'lobby' && this.players.some(p => !p.ws); }
 
@@ -94,23 +99,41 @@ export class Match {
     }
     if (f.inside !== 'cave') return false;
     if (a === 'unlock' && q.stage === 'door') { q.stage = 'open'; return true; }
-    if (a === 'enter' && q.stage === 'open' && !this.boss) {
-      this.boss = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 5); return true;
+    if (a === 'enter' && q.stage === 'open' && !this.bosses[i]) {
+      this.bosses[i] = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 5); return true;
     }
     return false;
   }
-  // the troll fight is over: win = you carry the head, lose = try again, nothing lost
-  endBoss() {
-    const i = this.quest.owner, won = this.boss.over === 'win';
-    this.quest.stage = won ? 'head' : 'open'; this.boss = null;
+  // the old god's errands
+  godStep(p, i, a) {
+    const q = this.god, f = this.fight.f[i];
+    if (this.phase !== 'city' || this.paused() || f.inside) return false;
+    const x = f.root.getPosition().x * 50;
+    if (a === 'accept') {
+      if (q.owner !== null || Math.abs(x - OLD_GOD.x) > 170) return false;
+      q.owner = i; q.stage = 'mountain'; return true;
+    }
+    if (a === 'go' && q.owner === i && (q.stage === 'mountain' || q.stage === 'god') && !this.bosses[i] && Math.abs(x - MOUNTAIN_PATH.x) < 170) {
+      this.bosses[i] = new MountainFight(p.l, q.stage === 'god'); p.session = null; this.timer = Math.max(this.timer, 5); return true;
+    }
+    return false;
+  }
+  // a boss fight is over. Troll: win = you carry his head. God: his head is yours to use in the arena. Losing costs nothing.
+  endBoss(i) {
+    const boss = this.bosses[i], won = boss.over === 'win', mountain = boss instanceof MountainFight;
+    this.bosses[i] = null;
+    if (!mountain) this.quest.stage = won ? 'head' : 'open';
+    else if (won) { this.god.stage = 'done'; this.players[i].l.godHead = true; }
+    else if (boss.over === 'leave') this.god.stage = 'done';
+    else if (boss.god) this.god.stage = 'god';
     const f = this.fight.f[i]; f.inside = null; f.keys = {}; f.fire = false;
-    this.send(this.players[i], { t: 'bossend', won });
+    this.send(this.players[i], { t: 'bossend', won, kind: mountain ? 'mountain' : 'troll', left: boss.over === 'leave' });
     this.sync();
   }
   // which fight a player's battle keys go to
   battle(i) {
     if (this.paused()) return null;
-    if (this.boss && i === this.quest.owner) return [this.boss, 0];
+    if (this.bosses[i]) return [this.bosses[i], 0];
     return this.phase === 'arena' ? [this.fight, i] : null;
   }
 
@@ -225,8 +248,14 @@ export class Match {
   }
 
   message(p, m) {
-    const i = this.players.indexOf(p), boss = this.boss && i === this.quest.owner ? this.boss : null;
-    if (boss) { // while facing the troll, the town is on hold for you
+    const i = this.players.indexOf(p), boss = this.bosses[i];
+    if (boss) { // while facing a boss, the town is on hold for you
+      if (boss instanceof MountainFight) {
+        if (m.t === 'climb') return boss.climbKey(String(m.k));
+        if (m.t === 'throw') return boss.throwRune();
+        if (m.t === 'choice') return boss.choose(!!m.fight);
+        if (m.t === 'quest' && m.a === 'climb') return boss.startClimb();
+      }
       if (m.t === 'input') boss.input(0, m);
       else if (m.t === 'swap') boss.swap(0);
       else if (m.t === 'bow') boss.toggleBow(0);
@@ -263,9 +292,11 @@ export class Match {
     else if (m.t === 'unequip' && this.phase === 'city') { if (this.unequip(p, String(m.slot))) this.sync(); }
     else if (m.t === 'handswap' && this.phase === 'city') { if (this.swapHands(p)) this.sync(); }
     else if (m.t === 'bow') this.fight?.toggleBow(i);
+    else if (m.t === 'godquest') { if (this.fight && this.godStep(p, i, String(m.a))) this.sync(); }
+    else if (m.t === 'beam') { if (this.phase === 'arena' && !this.paused()) { this.fight.headBeam(i); this.sync(); } }
     else if (m.t === 'buy' && this.phase === 'city') { if (this.buy(i, String(m.shop), String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
     else if (m.t === 'sell' && this.phase === 'city') { if (this.sell(i, String(m.item), m.side === 'armL' || m.side === 'legL' ? 'L' : 'R')) this.sync(); }
-    else if (m.t === 'rematch' && this.phase === 'over') { this.champion = null; this.boss = null; this.quest = newQuest(); for (const q of this.players) q.l = fresh(); this.city(); }
+    else if (m.t === 'rematch' && this.phase === 'over') { this.champion = null; this.bosses = [null, null]; this.quest = newQuest(); this.god = newGodQuest(); for (const q of this.players) q.l = fresh(); this.city(); }
   }
 
   battleMessage(i, m) {
@@ -372,12 +403,15 @@ export class Match {
             this.sync();
           }
         });
-        if (this.boss) { // the town clock waits for the troll fight
-          this.boss.step();
-          const ev = this.boss.events.splice(0);
-          this.send(this.players[this.quest.owner], { t: 'boss', ...this.boss.state(), ev });
-          if (this.boss.over) this.endBoss();
-        } else { this.timer -= dt; if (this.timer <= 0) return this.arena(); } }
+        const away = this.boss; // the town clock waits for boss fights
+        this.bosses.forEach((boss, i) => {
+          if (!boss) return;
+          boss.step();
+          const ev = boss.events.splice(0);
+          this.send(this.players[i], { t: 'boss', kind: boss instanceof MountainFight ? 'mountain' : 'troll', ...boss.state(), ev });
+          if (boss.over) this.endBoss(i);
+        });
+        if (!away) { this.timer -= dt; if (this.timer <= 0) return this.arena(); } }
       else { const w = this.fight.winner(); if (w !== null) return this.end(w); }
     }
     const ev = this.fight.events.splice(0);

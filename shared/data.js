@@ -183,3 +183,10 @@ export const DOOR = { level: 2, x: 895 };                 // third floor, on the
 export const CRYSTAL_CLOUDS = [2, 3, 6];                  // only the one with most magic clouds opens the door
 export const TROLL = { hp: 420, timeLimit: 180, smash: 45, rock: 14, wave: 35, leap: 50, tell: 1.1, stun: 2.4 };
 export const SKELETON = { count: 2, hp: 45, damage: 7, every: 1.1, speed: 2.8 };
+
+// ---- the fallen god: an old man in the Old Street, two golems up in the mountains, and what comes after ----
+export const OLD_GOD = { x: 6790 };            // where he sits in the Old Street
+export const MOUNTAIN_PATH = { x: 7045 };      // the way up, at the far end of the Old Street
+export const GOLEMS = { hp: 260, box: 50, smash: 40, stomp: 30, laser: 18, speed: 34, tell: 1.15, rest: 1.3, punch: 35, fall: 22, step: 5 };
+export const GOD = { hp: 620, thunder: 45, dash: 30, wave: 28, stun: 2.2, timeLimit: 300, promised: 2000 };
+export const BEAM = { charge: 1.6, fire: 1.2 }; // the god's head: once per head, in the arena
