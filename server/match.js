@@ -2,7 +2,7 @@
 import { randomUUID, randomInt } from 'node:crypto';
 import { Fight } from './world.js';
 import { BossFight } from './boss.js';
-import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS } from '../shared/data.js';
+import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS, STREET, STREET_EXIT } from '../shared/data.js';
 
 const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
   body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
@@ -73,7 +73,8 @@ export class Match {
     if (a === 'accept') {
       if (q.owner !== null || !atGoblins) return false;
       const clouds = [...CRYSTAL_CLOUDS];
-      q.crystals = [0, 1, 3].map((level, n) => ({ id: n, level, x: 250 + randomInt(400), clouds: clouds.splice(randomInt(clouds.length), 1)[0] }));
+      const spots = [...STREET.spots];
+      q.crystals = [0, 1, 2].map(n => ({ id: n, x: spots.splice(randomInt(spots.length), 1)[0], clouds: clouds.splice(randomInt(clouds.length), 1)[0] }));
       q.owner = i; q.stage = 'crystal'; return true;
     }
     if (q.owner !== i) return false;
@@ -86,11 +87,12 @@ export class Match {
       }
       q.stage = 'done'; this.fight = this.rebuildCity(); return true;
     }
-    if (f.inside !== 'cave') return false;
     if (a === 'crystal' && q.stage === 'crystal') {
-      if (q.crystals[id]?.clouds !== Math.max(...CRYSTAL_CLOUDS)) return false;
+      const c = q.crystals[id];
+      if (!c || f.inside || c.clouds !== Math.max(...CRYSTAL_CLOUDS) || Math.abs(f.root.getPosition().x * 50 - c.x) > 170) return false;
       q.stage = 'door'; return true;
     }
+    if (f.inside !== 'cave') return false;
     if (a === 'unlock' && q.stage === 'door') { q.stage = 'open'; return true; }
     if (a === 'enter' && q.stage === 'open' && !this.boss) {
       this.boss = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 5); return true;
@@ -110,6 +112,13 @@ export class Match {
     if (this.paused()) return null;
     if (this.boss && i === this.quest.owner) return [this.boss, 0];
     return this.phase === 'arena' ? [this.fight, i] : null;
+  }
+
+  // through the archway into the Old Street, or back
+  walkStreet(i, to) {
+    const f = this.fight.f[i], at = f.root.getPosition(), from = to ? STREET.arch : STREET_EXIT;
+    if (f.inside || Math.abs(at.x * 50 - from) > 170) return false;
+    this.fight.moveTo(f, { x: (to ? STREET_EXIT : STREET.arch) / 50, y: at.y }); return true;
   }
 
   wild() {
@@ -228,6 +237,7 @@ export class Match {
     }
     if (m.t === 'input') this.fight?.input(i, m);
     else if (m.t === 'swap') this.fight?.swap(i);
+    else if (m.t === 'street') { if (this.phase === 'city' && !this.paused()) this.walkStreet(i, !!m.to); }
     else if (m.t === 'quest') { if (this.fight && this.questStep(p, i, String(m.a), m.id | 0)) this.sync(); }
     else if (['dash', 'hotbar', 'summon', 'kick', 'getup', 'roots', 'drink'].includes(m.t)) this.battleMessage(i, m);
     else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i]) {

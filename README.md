@@ -68,11 +68,12 @@ Sword, hammer, spear, shield, armor, the colosseum, the sand and city ground, an
 
 ## Fighting controls
 - 1 left hand, 2 right hand, 3 bow, 4 and 5 swap in your first two spare weapons from the backpack.
-- V (or double-tap A / D) dashes. You can't be hurt by the troll during a dash.
+- Q (or double-tap A / D) dashes. H drinks a healing potion. You can't be hurt by the troll during a dash.
 
 ## The goblins' quest
 - The goblins stand in town between Training and the Sell Shop. Only the first player to accept gets the job.
-- Three crystals appear in the cave. Take the one with the most magic clouds and point it at the door on the third floor, on the right.
+- Three crystals are hidden in the Old Street (archway between Training and the Sell Shop). Search the barrels, crates and carts with E. Take the one with the most magic clouds and point it at the door on the third floor, on the right.
+- W / S move up and down in the troll fight, as in the arena.
 - The troll: arm smash (leave the red area, jump the rocks), ground wave (jump), leap (get off the red spot, then hit him). The town clock stops while you fight; your rival keeps playing.
 - Losing costs nothing and the door stays open. A fight lasts 3 minutes at most.
 - Kill him, take the head (E), leave through the left door and talk to the goblins: two goblin blades. Holding one, G summons two skeletons once per battle.

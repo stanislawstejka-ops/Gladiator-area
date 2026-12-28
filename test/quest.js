@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { Match } from '../server/match.js';
 import { Fight } from '../server/world.js';
-import { SHOPS, GOBLINS, TROLL, SKELETON } from '../shared/data.js';
+import { SHOPS, GOBLINS, TROLL, SKELETON, STREET, STREET_EXIT } from '../shared/data.js';
 
 const sent = [];
 const m = new Match('Q', () => {}); clearInterval(m.loop);
@@ -16,10 +16,15 @@ say(p, 'accept'); assert.equal(q().owner, null, 'must stand by the goblins');
 go(0, GOBLINS.x); say(p, 'accept'); assert.equal(q().owner, 0);
 go(1, GOBLINS.x); say(r, 'accept'); assert.equal(q().owner, 0, 'only one player gets the job');
 const best = q().crystals.reduce((a, b) => a.clouds > b.clouds ? a : b), weak = q().crystals.find(c => c !== best);
-say(p, 'crystal', best.id); assert.equal(q().stage, 'crystal', 'crystals are in the cave');
+say(p, 'crystal', best.id); assert.equal(q().stage, 'crystal', 'crystals are in the Old Street');
+const x = () => m.fight.f[0].root.getPosition().x * 50;
+m.message(p, { t: 'street', to: 1 }); assert.ok(x() < 4200, 'only through the archway');
+go(0, STREET.arch); m.message(p, { t: 'street', to: 1 }); assert.ok(Math.abs(x() - STREET_EXIT) < 5);
+m.message(p, { t: 'input', keys: { a: true }, x: 0, y: 0 }); run(200); assert.ok(x() > STREET.x0, 'a wall ends the street');
+go(0, weak.x); say(p, 'crystal', weak.id); assert.equal(q().stage, 'crystal', 'a weak crystal does nothing');
+go(0, best.x); say(p, 'crystal', best.id); assert.equal(q().stage, 'door');
+go(0, STREET_EXIT); m.message(p, { t: 'street', to: 0 }); assert.ok(Math.abs(x() - STREET.arch) < 5);
 go(0, SHOPS.find(s => s.id === 'cave').x); m.message(p, { t: 'inside', shop: 'cave' });
-say(p, 'crystal', weak.id); assert.equal(q().stage, 'crystal', 'a weak crystal does nothing');
-say(p, 'crystal', best.id); assert.equal(q().stage, 'door');
 say(p, 'enter'); assert.ok(!m.boss, 'the door is still locked');
 say(p, 'unlock'); say(p, 'enter'); assert.ok(m.boss);
 
@@ -38,11 +43,17 @@ assert.deepEqual([...seen].sort(), ['leap', 'smash', 'wave']); assert.ok(low < b
 // a dash dodges
 boss.me.safe = 0; boss.me.dashAt = boss.time; boss.me.dashDir = 1; assert.equal(boss.hurtPlayer(50, 0), false);
 
+// up and down works here, and the troll only reaches its own depth
+boss.me.dashAt = -9; boss.me.z = 0; boss.input(0, { keys: { s: true }, x: 0, y: 0 }); for (let k = 0; k < 30; k++) { boss.troll.st = 'stun'; boss.troll.t = 0; boss.step(); }
+assert.ok(boss.me.z > 20, 'S walks towards you');
+boss.troll.z = -30; boss.me.z = 60; const before = boss.troll.hp; boss.hurtPlayer = () => assert.fail('smash reached another depth');
+boss.troll.st = 'act'; boss.troll.atk = 'smash'; boss.troll.t = 0.5; boss.troll.done = 0; boss.troll.x = boss.me.root.getPosition().x * 50 + 100; boss.troll.face = -1; boss.smash();
+delete boss.hurtPlayer; assert.equal(boss.troll.hp, before); boss.rocks = [];
 // beat it: swing the arm in circles next to the troll
 boss.troll.st = 'idle'; boss.troll.t = 0;
 let hits = boss.troll.hp;
 for (let k = 0; k < 60 * 170 && boss.troll.st !== 'dead'; k++) {
-  boss.troll.st = 'stun'; boss.troll.t = 0; boss.troll.y = 0;
+  boss.troll.st = 'stun'; boss.troll.t = 0; boss.troll.y = 0; boss.me.z = boss.troll.z;
   boss.moveTo(boss.me, { x: (boss.troll.x - 100) / 50, y: boss.me.root.getPosition().y });
   const a = k / 6, at = boss.me.root.getPosition();
   boss.input(0, { keys: {}, x: at.x * 50 + Math.cos(a) * 100, y: at.y * 50 - 35 + Math.sin(a) * 100 });

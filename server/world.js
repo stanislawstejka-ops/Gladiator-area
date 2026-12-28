@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -14,9 +14,10 @@ export class Fight {
     this.combat = combat; this.time = 0; this.minions = []; this.roots = []; this.events = []; this.hits = []; this.arrows = []; this.debris = [];
     this.world = new World({ gravity: Vec2(0, 20) });
     const g = this.world.createBody();
-    const gy = WORLD.ground / S, W = (combat ? WORLD.w : CITY.w) / S;
+    const gy = WORLD.ground / S, W = (combat ? WORLD.w : STREET.x0 + STREET.w) / S;
     for (const [a, b] of [[Vec2(0, gy), Vec2(W, gy)], [Vec2(0.3, -5), Vec2(0.3, gy)], [Vec2(W - 0.3, -5), Vec2(W - 0.3, gy)]])
       g.createFixture({ shape: Edge(a, b), filterCategoryBits: GROUND, friction: 0 });
+    if (!combat) for (const x of [CITY.w, STREET.x0]) g.createFixture({ shape: Edge(Vec2(x / S, -5), Vec2(x / S, gy)), filterCategoryBits: GROUND, friction: 0 }); // the two streets are only joined by the archway
     this.f = loadouts.map((l, i) => this.makeFighter(l, i));
     this.world.on('begin-contact', c => this.contact(c));
     this.world.on('pre-solve', c => { // fighters on different depth lines walk past each other
@@ -200,7 +201,7 @@ export class Fight {
     const f = this.f[i];
     f.fire = !!msg.fire;
     if (msg.keys) for (const k of ['a', 'd', 's', 'w', 'c', 'up', 'run']) f.keys[k] = !!msg.keys[k];
-    if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) f.aim = { x: clamp(msg.x, -500, CITY.w + 500), y: clamp(msg.y, -500, 1000) };
+    if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) f.aim = { x: clamp(msg.x, -500, STREET.x0 + STREET.w + 500), y: clamp(msg.y, -500, 1000) };
   }
   swap(i) { const f = this.f[i]; if (f.bow) return; const o = f.active === 'armL' ? 'armR' : 'armL'; if (f.arms[o]) f.active = o; }
   drink(i) {

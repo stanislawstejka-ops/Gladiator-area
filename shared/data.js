@@ -175,6 +175,10 @@ export const DASH = { speed: 13, time: 0.18, cooldown: 1.1 };
 
 // ---- the goblins' quest: find the right crystal, open the door on the third floor of the cave, kill the troll ----
 export const GOBLINS = { x: 2720 };                       // where they stand in town
+// The Old Street: a second street behind the archway between Training and the Sell Shop.
+// It sits further along the same world, so walking, jumping and seeing your rival work as in town.
+export const STREET = { arch: 2980, x0: 5200, w: 1920, spots: [5520, 5740, 5960, 6200, 6440, 6660, 6900] };
+export const STREET_EXIT = STREET.x0 + 110;
 export const DOOR = { level: 2, x: 895 };                 // third floor, on the right
 export const CRYSTAL_CLOUDS = [2, 3, 6];                  // only the one with most magic clouds opens the door
 export const TROLL = { hp: 420, timeLimit: 180, smash: 45, rock: 14, wave: 35, leap: 50, tell: 1.1, stun: 2.4 };

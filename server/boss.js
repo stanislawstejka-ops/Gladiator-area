@@ -1,23 +1,25 @@
 // The troll fight: one gladiator against the troll. It runs beside the town, so the rival keeps playing.
 import { Vec2 } from 'planck';
 import { Fight } from './world.js';
-import { WORLD, BOW, KICK, ARMOR, TROLL, ROT } from '../shared/data.js';
+import { WORLD, LANE, BOW, KICK, ARMOR, TROLL, ROT } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60, G = WORLD.ground;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const HALF = 72, TALL = 250; // the troll's hit box in pixels
+export const DEPTH = { body: 38, smash: 38, leap: 45, rock: 22 }; // how far up or down each thing still reaches
 export const WAVE_SPEED = 430;
 
 export class BossFight extends Fight {
   constructor(loadout) {
     super([structuredClone(loadout)], { combat: true }); // a copy: nothing is used up or broken for real
-    this.troll = { x: 720, y: 0, face: -1, hp: TROLL.hp, st: 'intro', t: 0, atk: null, last: null };
+    this.troll = { x: 720, y: 0, z: 10, face: -1, hp: TROLL.hp, st: 'intro', t: 0, atk: null, last: null };
     this.rocks = []; this.waves = []; this.over = null; this.took = false; this.ended = 0;
     this.events.push({ s: 'roar', x: 720, y: G - 200 });
   }
   get me() { return this.f[0]; }
   px() { return this.me.root.getPosition().x * S; }
   feet() { return (this.me.root.getPosition().y + this.me.h) * S; }
+  level(z, reach = DEPTH.body) { return Math.abs(z - this.troll.z) <= reach; } // same depth line as the troll?
   set(st) { this.troll.st = st; this.troll.t = 0; }
 
   // ---- hurting each other ----
@@ -29,7 +31,7 @@ export class BossFight extends Fight {
     f.hp = Math.max(0, f.hp - dmg); f.safe = this.time + 0.6;
     const dir = this.px() < fromX ? -1 : 1;
     f.root.setLinearVelocity(Vec2(dir * 8, -5)); f.shove = 0.3;
-    this.events.push({ s: 'flesh', x: this.px(), y: this.feet() - 60, d: dmg, blood: true, z: 0 });
+    this.events.push({ s: 'flesh', x: this.px(), y: this.feet() - 60 + f.z, d: dmg, blood: true, z: f.z });
     if (f.hp <= 0) f.dead = true;
     return true;
   }
@@ -40,21 +42,21 @@ export class BossFight extends Fight {
     if (t.st === 'stun') dmg *= 1.4; // your moment
     dmg = Math.max(1, Math.round(dmg));
     t.hp = Math.max(0, t.hp - dmg);
-    this.events.push({ s: sound, x, y, z: 0, d: dmg, blood: true });
+    this.events.push({ s: sound, x, y: y + t.z, z: t.z, d: dmg, blood: true });
     if (t.hp === 0) { this.set('dead'); t.y = 0; this.rocks = []; this.waves = []; this.events.push({ s: 'roar', x: t.x, y: G - 200 }); }
   }
 
   // ---- things from the normal fight that need a second gladiator ----
-  prey() { const t = this.troll; return t.st === 'dead' ? null : { x: t.x / S, z: 0, reach: (HALF + 20) / S, hit: d => this.hurtTroll(d, t.x, G - 80, 'blade') }; }
+  prey() { const t = this.troll; return t.st === 'dead' ? null : { x: t.x / S, z: t.z, reach: (HALF + 20) / S, hit: d => this.hurtTroll(d, t.x, G - 80, 'blade') }; }
   kickHit(f) {
     f.kicked = true;
     const dx = (this.troll.x - this.px()) * f.facing;
-    if (dx > -HALF && dx < KICK.reach * S + HALF && this.feet() > G - 100 - this.troll.y) this.hurtTroll(KICK.damage * 1.6, this.troll.x - f.facing * HALF, G - 40);
+    if (this.level(f.z) && dx > -HALF && dx < KICK.reach * S + HALF && this.feet() > G - 100 - this.troll.y) this.hurtTroll(KICK.damage * 1.6, this.troll.x - f.facing * HALF, G - 40);
   }
   crawlRoots() {
     this.roots = this.roots.filter(r => {
       r.x += r.dir * ROT.speed * DT; r.gone += ROT.speed * DT;
-      if (Math.abs(r.x - this.troll.x) < HALF && this.troll.y < 20) { this.hurtTroll(20, r.x, G - 30, 'wood'); return false; }
+      if (Math.abs(r.x - this.troll.x) < HALF && this.level(r.z) && this.troll.y < 20) { this.hurtTroll(20, r.x, G - 30, 'wood'); return false; }
       return r.gone < ROT.range && r.x > 0 && r.x < WORLD.w;
     });
   }
@@ -62,7 +64,7 @@ export class BossFight extends Fight {
     this.arrows = this.arrows.filter(r => {
       r.vy += (r.magic ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
       const x = r.x * S, y = r.y * S;
-      if (this.touches(x, y, -10) && this.troll.st !== 'dead') {
+      if (this.touches(x, y, -10) && this.level(r.z) && this.troll.st !== 'dead') {
         this.hurtTroll(r.magic || r.leaf || BOW.minDamage + (BOW.maxDamage - BOW.minDamage) * r.charge, x, y, 'blade'); return false;
       }
       return r.life > 0 && y < G && x > 10 && x < WORLD.w - 10;
@@ -73,10 +75,11 @@ export class BossFight extends Fight {
   think() {
     const t = this.troll, me = this.px();
     t.t += DT;
+    const follow = () => { t.z += clamp(this.me.z - t.z, -45 * DT, 45 * DT); }; // he walks up and down after you
     const face = () => { if (Math.abs(me - t.x) > 20) t.face = me > t.x ? 1 : -1; };
     if (t.st === 'intro') { face(); if (t.t > 1.8) this.set('idle'); }
     else if (t.st === 'idle') {
-      face();
+      face(); follow();
       if (Math.abs(me - t.x) > 190) t.x += t.face * 110 * DT;
       if (t.t > 1.3) {
         const pool = ['smash', 'wave', 'leap'].filter(a => a !== t.last);
@@ -96,15 +99,15 @@ export class BossFight extends Fight {
   }
   aim() { // where the next attack goes; the client draws it as a red line
     const t = this.troll;
-    if (t.atk === 'leap') { t.from = t.x; t.to = clamp(this.px(), 100, WORLD.w - 100); }
+    if (t.atk === 'leap') { t.from = t.x; t.to = clamp(this.px(), 100, WORLD.w - 100); t.fromz = t.z; t.toz = this.me.z; }
   }
   smash() { // both arms come down, then rocks fly
     const t = this.troll;
     if (!t.done && t.t > 0.45) {
       t.done = 1;
       const d = (this.px() - t.x) * t.face;
-      if (d > -40 && d < 290 && this.feet() > G - 80) this.hurtPlayer(TROLL.smash, t.x);
-      for (let k = 0; k < 7; k++) this.rocks.push({ x: t.x + t.face * 150, y: G - 10, vx: t.face * (-60 + k * 75) + (Math.random() - 0.5) * 60, vy: -520 - Math.random() * 260, size: 8 + Math.random() * 8, hot: true });
+      if (d > -40 && d < 290 && this.level(this.me.z, DEPTH.smash) && this.feet() > G - 80) this.hurtPlayer(TROLL.smash, t.x);
+      for (let k = 0; k < 7; k++) this.rocks.push({ x: t.x + t.face * 150, y: G - 10, vx: t.face * (-60 + k * 75) + (Math.random() - 0.5) * 60, vy: -520 - Math.random() * 260, size: 8 + Math.random() * 8, z: clamp(t.z + (k % 3 - 1) * 30, LANE.min, LANE.max), hot: true });
       this.events.push({ s: 'quake', x: t.x + t.face * 150, y: G });
     }
     if (t.t > 1.2) this.set('rest');
@@ -118,10 +121,10 @@ export class BossFight extends Fight {
   }
   leap() {
     const t = this.troll, p = Math.min(1, t.t / 0.85);
-    t.x = t.from + (t.to - t.from) * p; t.y = Math.sin(Math.PI * p) * 230;
+    t.x = t.from + (t.to - t.from) * p; t.z = t.fromz + (t.toz - t.fromz) * p; t.y = Math.sin(Math.PI * p) * 230;
     if (p === 1) {
       t.y = 0;
-      if (Math.abs(this.px() - t.x) < 130 && this.feet() > G - 90) this.hurtPlayer(TROLL.leap, t.x);
+      if (Math.abs(this.px() - t.x) < 130 && this.level(this.me.z, DEPTH.leap) && this.feet() > G - 90) this.hurtPlayer(TROLL.leap, t.x);
       this.events.push({ s: 'quake', x: t.x, y: G });
       this.set('stun');
     }
@@ -129,7 +132,7 @@ export class BossFight extends Fight {
   flyRocks() {
     this.rocks = this.rocks.filter(r => {
       r.vy += 1100 * DT; r.x += r.vx * DT; r.y += r.vy * DT;
-      if (r.hot && r.vy > 0 && Math.abs(r.x - this.px()) < 22 + r.size && r.y > this.feet() - 130 && r.y < this.feet()) { r.hot = false; this.hurtPlayer(TROLL.rock, r.x); return false; }
+      if (r.hot && r.vy > 0 && Math.abs(r.z - this.me.z) <= DEPTH.rock && Math.abs(r.x - this.px()) < 22 + r.size && r.y > this.feet() - 130 && r.y < this.feet()) { r.hot = false; this.hurtPlayer(TROLL.rock, r.x); return false; }
       return r.y < G + 10 && r.x > -20 && r.x < WORLD.w + 20;
     });
     this.waves = this.waves.filter(w => {
@@ -142,13 +145,12 @@ export class BossFight extends Fight {
 
   step() {
     const f = this.me;
-    f.keys.s = false; f.keys.up = false; // no depth in the troll's hall
     super.step();
     if (this.over) return;
     if (this.troll.st === 'dead') { this.troll.t += DT; this.ended += DT; if (this.ended > 40) this.over = 'win'; return; }
     if (f.dead) { if ((this.ended += DT) > 2) this.over = 'lose'; return; }
     for (const s of this.swings(f)) {
-      const p = s.points.find(p => this.touches(p.x * S, p.y * S));
+      const p = this.level(f.z) && s.points.find(p => this.touches(p.x * S, p.y * S));
       f.cool ||= {};
       if (!p || this.time - (f.cool[s.side] ?? -9) < 0.45) continue;
       f.cool[s.side] = this.time;
@@ -169,8 +171,8 @@ export class BossFight extends Fight {
     const t = this.troll, r = Math.round, gear = JSON.stringify(this.me.l), changed = gear !== this.sent;
     this.sent = gear;
     return { l: changed ? this.me.l : undefined, f: this.snapshot(), sk: this.minionList(),
-      tr: { x: r(t.x), y: r(t.y), face: t.face, hp: t.hp, st: t.st, t: r(t.t * 100) / 100, atk: t.atk, from: r(t.from || 0), to: r(t.to || 0), head: this.took ? null : r(this.headX()) },
-      rk: this.rocks.map(k => [r(k.x), r(k.y), r(k.size)]), wv: this.waves.map(w => [r(w.x), w.dir]), took: this.took, left: r(TROLL.timeLimit - this.time),
-      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.roots.map(o => [r(o.x), 0, o.dir]) };
+      tr: { x: r(t.x), y: r(t.y), z: r(t.z), toz: r(t.toz || 0), face: t.face, hp: t.hp, st: t.st, t: r(t.t * 100) / 100, atk: t.atk, from: r(t.from || 0), to: r(t.to || 0), head: this.took ? null : r(this.headX()) },
+      rk: this.rocks.map(k => [r(k.x), r(k.y + k.z), r(k.size)]), wv: this.waves.map(w => [r(w.x), w.dir]), took: this.took, left: r(TROLL.timeLimit - this.time),
+      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
   }
 }
