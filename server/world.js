@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf, armStrength, lifting, liftSpeed, dragged } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf, armStrength, lifting, liftSpeed, dragged, cursed, DEVIL, RAGE } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -35,6 +35,7 @@ export class Fight {
       grounded: false, anim: 0, down: null, shove: 0, kickAt: null, safeUntil: 0, jumpLock: false, bow: false, draw: 0, dead: false, rage: false,
       maxHp: RULES_HP(l), hp: RULES_HP(l),
       parts: Object.fromEntries(PARTS.map(p => [p, l.body[p] ? BODY[kindOf(p)][l.body[p]].hp + (p === 'torso' ? l.vigor : 0) : 0])) };
+    f.born = { ...l.body };
     this.shape(f);
     root.setPosition(Vec2(x, WORLD.ground / S - f.h - 0.02));
     for (const side of ['armL', 'armR']) if (f.parts[side] > 0) this.makeArm(f, side);
@@ -194,7 +195,7 @@ export class Fight {
     const b = f.l.body[part]; if (!b || f.parts[part] <= 0) return 0;
     const train = part.startsWith('arm') ? f.l.train[part] + f.l.train.chest / 2 : f.l.train.legs;
     const health = 0.6 + 0.4 * f.parts[part] / BODY[kindOf(part)][b].hp; // hurt limbs get weaker
-    return (BODY[kindOf(part)][b].str + train * 2) * health * (f.rage ? 1.35 : 1) * (b === 'rot' ? ROT.strength : 1);
+    return (BODY[kindOf(part)][b].str + train * 2) * health * (f.rage ? 1.35 : 1) * (b === 'rot' ? ROT.strength : 1) * cursed(f.l);
   }
 
   // muscles only (a hurt arm does not suddenly drop your sword)
@@ -283,7 +284,7 @@ export class Fight {
   beamHits(f) {
     const def = this.f[1 - f.i];
     this.events.push({ s: 'quake', x: WORLD.w / 2, y: WORLD.ground });
-    if (def.dead) return;
+    if (def.dead || this.time < (def.ghostUntil ?? 0)) return;
     const held = this.guard(def, f.root.getPosition().x * S);
     if (!held) { for (const p of PARTS) this.burn(def, p); def.hp = 0; def.dead = true; return; }
     // what you hide behind your guard survives; everything sticking out burns off, but you live
@@ -393,7 +394,7 @@ export class Fight {
     const near = f.facing > 0 ? ['legL', 'legR'] : ['legR', 'legL'];
     const part = def.down ? 'torso' : near.find(p => def.parts[p] > 0) || 'torso';
     const legStr = Math.max(this.strength(f, 'legL'), this.strength(f, 'legR'));
-    const dmg = (KICK.damage + legStr * 0.4) * (this.time > RULES.suddenDeath ? 2 : 1);
+    const dmg = (KICK.damage + legStr * 0.4) * (this.time > RULES.suddenDeath ? 2 : 1) * this.fury(f);
     this.hurt(def, part, dmg, 0.6, (b.x - f.facing * 0.2) * S, (b.y + def.h / 2) * S, 'flesh', true);
     this.push(f, def, { kick: true });
   }
@@ -452,7 +453,7 @@ export class Fight {
     if (f.speedy) speed *= 1.3;
     if (isCentaur(f.l)) speed *= HORSE.speed;
     const heavy = speedFactor(weightOf(f.l));
-    speed *= heavy;
+    speed *= heavy * cursed(f.l);
     if (!this.combat) speed *= 1.8; // the town is big, so you hurry
     if (n === 1 && f.grounded && dir) speed *= 0.4 + Math.abs(Math.sin(this.time * 7)); // hopping balance
     if (this.combat && !f.dead && !f.down && !held) f.z = clamp(f.z + ((k.s ? 1 : 0) - (k.up ? 1 : 0)) * speed * LANE.speed * S * DT, LANE.min, LANE.max);
@@ -531,7 +532,7 @@ export class Fight {
     const type = a.kind === 'weapon' ? arm.w : 'fist', w = WEAPONS[type];
     const sudden = this.time > RULES.suddenDeath ? 2 : 1;
     const power = Math.min(1.6, (speed - 2.5) / 11);
-    let dmg = w.damage * power * (0.6 + this.strength(atk, a.side) / 25) * sudden;
+    let dmg = w.damage * power * (0.6 + this.strength(atk, a.side) / 25) * sudden * this.fury(atk);
     const wear = type === 'fist' ? null : atk.l.weapons[a.side];
     if (wear) { wear.dur -= 1 + power * 2; if (wear.dur <= 0) { wear.dur = 0; atk.rebuild = a.side; } }
 
@@ -540,10 +541,13 @@ export class Fight {
     const shove = blocked => { if (this.time - (atk.pushed ?? -9) < 0.3) return; atk.pushed = this.time; this.push(atk, def, { weapon: type, power, ratio, blocked }); };
     if (b.kind === 'weapon' && def.arms[b.side]) { this.block(def, b.side, dmg, x, y); return shove(true); }
     this.hurt(def, b.part, dmg, power, x, y, sound);
+    if (type === 'gold_spear') def.angryUntil = this.time + RAGE.time; // the golden spear feeds whoever it cuts
     shove(false);
   }
+  fury(f) { return this.time < (f.angryUntil ?? 0) ? RAGE.bonus : 1; }
 
   hurt(def, part, dmg, power, x, y, sound, kicked) {
+    if (this.time < (def.ghostUntil ?? 0)) return; // just back from the dead
     for (const item of Object.values(def.l.armor)) {
       if (!item || item.dur <= 0 || !item.parts.includes(part)) continue;
       item.dur = Math.max(0, item.dur - dmg * (0.5 + power));
@@ -590,11 +594,43 @@ export class Fight {
     this.beams();
     this.moveMinions();
     this.flyArrows();
+    this.offers();
   }
   minionList() { return this.minions.length ? this.minions.map(m => [Math.round(m.x * S), Math.round(m.z), m.face, Math.round(m.swing * 100) / 100, m.hp, m.owner, m.walking ? 1 : 0]) : undefined; }
 
+  // ---- the heart of the devil: a few seconds to accept after you die ----
+  offers() {
+    if (!this.combat || this.f.length < 2 || this.done) return;
+    for (const f of this.f) {
+      if (!f.dead || !f.l.heart) continue;
+      if (f.offer === undefined) { f.offer = DEVIL.window; this.events.push({ s: 'cast', x: f.root.getPosition().x * S, y: f.root.getPosition().y * S - 40 }); }
+      else if (f.offer > 0) f.offer = Math.max(0, f.offer - DT);
+    }
+  }
+  deal(i, yes) {
+    const f = this.f[i];
+    if (!f.dead || !(f.offer > 0) || this.done) return false;
+    if (!yes) { f.offer = 0; return true; }
+    const l = f.l;
+    l.heart = false; l.devil = true; // the price is paid when this fight is over
+    for (const p of PARTS) {
+      if (f.born[p] && !l.body[p]) { l.body[p] = f.born[p]; if (l.lost) delete l.lost[p]; }
+      f.parts[p] = l.body[p] ? BODY[kindOf(p)][l.body[p]].hp + (p === 'torso' ? l.vigor : 0) : 0;
+    }
+    for (const d of this.debris.filter(d => d.owner === i)) this.world.destroyBody(d.body);
+    this.debris = this.debris.filter(d => d.owner !== i);
+    f.dead = false; f.offer = undefined; f.down = null; f.rooted = 0; f.hp = f.maxHp; f.rage = true; f.speedy = true; f.ghostUntil = this.time + 1.5;
+    const act = f.active;
+    this.shape(f);
+    for (const side of ['armL', 'armR']) { this.removeArm(f, side); if (f.parts[side] > 0) this.makeArm(f, side); }
+    if (f.arms[act]) f.active = act;
+    this.events.push({ s: 'roar', x: f.root.getPosition().x * S, y: f.root.getPosition().y * S - 60 });
+    return true;
+  }
+
   winner() {
     const [a, b] = this.f;
+    if (this.f.some(f => f.offer > 0)) return null; // the devil is waiting for an answer
     if (a.dead && b.dead) return a.hp >= b.hp ? 0 : 1;
     if (a.dead) return 1;
     if (b.dead) return 0;
@@ -612,10 +648,10 @@ export class Fight {
     return this.f.map(f => ({
       x: r(f.root.getPosition().x * S), z: Math.round(f.z), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
       g: f.grounded, inside: f.inside || null, cast: f.cast > 0.45, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
-      down: f.down ? f.down.dir : 0, beam: f.beam != null ? r(f.beam) : undefined, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
+      down: f.down ? f.down.dir : 0, beam: f.beam != null ? r(f.beam) : undefined, offer: f.offer > 0 ? r(f.offer) : undefined, fury: this.fury(f) > 1 || undefined, devil: f.l.devil || undefined, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
       kick: f.kickAt !== null && this.time - f.kickAt < KICK.time ? r((this.time - f.kickAt) / KICK.time) : 0,
       arms: Object.fromEntries(Object.entries(f.arms).map(([s, a]) => [s, [r(a.body.getAngle()), a.w]])),
     }));
   }
 }
-function RULES_HP(l) { return 200 + l.vigor + (isCentaur(l) ? HORSE.health : 0); }
+function RULES_HP(l) { return Math.round((200 + l.vigor + (isCentaur(l) ? HORSE.health : 0)) * cursed(l)); }

@@ -48,7 +48,10 @@ const weapons = {
   spear: pixels([rep('.', 22) + 'ss..', rep('w', 21) + 'gsssss', rep('.', 22) + 'ss..']),
   shield: pixels(['.kkkk.', 'krrrrk', 'krggrk', 'krrrrk', 'krrrrk', 'kggggk', 'kggggk', 'krrrrk', 'krrrrk', 'krrrrk', 'krggrk', 'krrrrk', 'krrrrk', 'krrrrk', 'krrrrk', '.kkkk.']),
 };
-const WSIZE = { sword: [55, 15], axe: [50, 23], hammer: [52, 24], spear: [88, 10], shield: [20, 52] };
+weapons.lance = pixels(['.....g' + rep('.', 26), '....gg' + rep('.', 26), 'wwwwgg' + 'rrrsssrrrsssrrrsssrr' + '......', 'wwwwgg' + 'rrrsssrrrsssrrrsssrrssss..', 'wwwwgg' + 'rrrsssrrrsssrrrsssrr' + '......', '....gg' + rep('.', 26), '.....g' + rep('.', 26)]);
+weapons.gold_spear = pixels([rep('.', 22) + 'gg..', rep('g', 22) + 'gggg', rep('.', 22) + 'gg..']);
+weapons.devil_heart = pixels(['.kk..kk.', 'krrkkrrk', 'krsrrrrk', 'krrrrrrk', '.krrrrk.', '..krrk..', '...kk...']);
+const WSIZE = { lance: [105, 22], gold_spear: [88, 10], devil_heart: [40, 36], sword: [55, 15], axe: [50, 23], hammer: [52, 24], spear: [88, 10], shield: [20, 52] };
 
 // Where the hip sits inside each leg frame (centre of its top rows), in art pixels.
 const hips = new Map();
@@ -149,8 +152,9 @@ function drawWeapon(ctx, w) {
     const s = img[w], k = w.startsWith('staff') ? 2.2 : WPIX, wd = s.width / s.u * k, h = s.height / s.u * k;
     ctx.save(); ctx.rotate(Math.PI / 2); if (w.startsWith('axe')) ctx.scale(-1, 1); ctx.drawImage(s, -wd / 2, -h + 9, wd, h); ctx.restore();
   } else if (w === 'shield') ctx.drawImage(weapons.shield, -7, -26, 20, 52);
-  else { const [ww, wh] = WSIZE[w]; ctx.drawImage(weapons[w], w === 'spear' ? -26 : -9, -wh / 2, ww, wh); }
+  else { const [ww, wh] = WSIZE[w]; ctx.drawImage(weapons[w], w.endsWith('spear') ? -26 : w === 'lance' ? -18 : -9, -wh / 2, ww, wh); }
 }
+export const drawHeld = drawWeapon;
 function fit(ctx, name, x, y, w, h) { ctx.drawImage(img[name], x, y, w, h); }
 export function drawArrow(ctx, x, y, angle) {
   const s = img.arrow; ctx.save(); ctx.translate(x, y); ctx.rotate(angle - Math.PI / 2); // art points down
@@ -377,7 +381,7 @@ export function itemIcon(type) {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
     const name = ARMOR[type]?.icon || (type === 'bow' ? 'bow0' : type === 'god_head' ? 'god_head' : /axe|staff|goblin/.test(type) ? type : null);
     if (name) { const s = img[name], k = Math.min(56 / s.width, 56 / s.height), w = s.width * k, h = s.height * k; x.drawImage(s, 32 - w / 2, 32 - h / 2, w, h); }
-    else if (weapons[type]) { const s = weapons[type], [w, h] = WSIZE[type], k = Math.min(1.5, 70 / w); x.translate(32, 32); x.rotate(type === 'shield' ? 0 : -Math.PI / 4); x.drawImage(s, -w * k / 2, -h * k / 2, w * k, h * k); }
+    else if (weapons[type]) { const s = weapons[type], [w, h] = WSIZE[type], k = Math.min(1.5, 70 / w); x.translate(32, 32); x.rotate(type === 'shield' || type === 'devil_heart' ? 0 : -Math.PI / 4); x.drawImage(s, -w * k / 2, -h * k / 2, w * k, h * k); }
     icons.set(type, c.toDataURL());
   }
   return icons.get(type);

@@ -23,7 +23,9 @@ const server = http.createServer(async (req, res) => {
   catch { res.writeHead(404); res.end('Not found'); }
 });
 
-const wss = new WebSocketServer({ server, maxPayload: 2048 });
+const wss = new WebSocketServer({ server, maxPayload: 2048,
+  // the game messages repeat themselves, so compressing them saves most of the bandwidth
+  perMessageDeflate: { zlibDeflateOptions: { level: 3, memLevel: 7 }, serverMaxWindowBits: 13, threshold: 128 } });
 wss.on('connection', ws => {
   let room, player;
   ws.on('error', () => {});

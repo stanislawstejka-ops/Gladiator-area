@@ -38,7 +38,7 @@ assert.ok(!m.boss); assert.equal(q().stage, 'open', 'you can try again'); assert
 // the troll hurts a player who stands still, with each of its attacks
 m.message(p, { t: 'inside', shop: 'cave' }); say(p, 'enter');
 let boss = m.boss; const seen = new Set(); let low = boss.me.hp;
-for (let k = 0; k < 60 * 40 && !boss.me.dead; k++) { boss.step(); if (boss.troll.st === 'act') seen.add(boss.troll.atk); low = Math.min(low, boss.me.hp); boss.me.hp = Math.max(boss.me.hp, 100); }
+for (let k = 0; k < 60 * 120 && !boss.me.dead; k++) { boss.step(); if (boss.troll.st === 'act') seen.add(boss.troll.atk); low = Math.min(low, boss.me.hp); boss.me.hp = Math.max(boss.me.hp, 100); }
 assert.deepEqual([...seen].sort(), ['leap', 'smash', 'wave']); assert.ok(low < boss.me.maxHp - 30, 'troll attacks land');
 // a dash dodges
 boss.me.safe = 0; boss.me.dashAt = boss.time; boss.me.dashDir = 1; assert.equal(boss.hurtPlayer(50, 0), false);

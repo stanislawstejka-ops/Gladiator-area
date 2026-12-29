@@ -116,3 +116,16 @@ Each weapon asks for arm strength. A fresh arm has 10; each dumbbell level adds 
 
 Short by 1-3: the hand is slow ("struggling"). Short by more: the weapon can't be raised ("TOO HEAVY").
 The numbers are `strength` in `WEAPONS` and `LIFT` in `shared/data.js`.
+
+## The knight and the God of Luck (Old Street)
+- **Knight** (`E`): first he fights from his horse (charge, horse smash). At half health he jumps off, the horse stands up
+  (arm smash, mud kick, fire breath) and the knight throws his lance and goes to fetch it. Beat both and the lance is yours.
+  One player fights at a time, losing costs nothing, and there is only one lance per match.
+- **Shrine** (`E`, 30 gold a spin): devil heart 12.5%, golden spear 12.5%, nothing 25%, 60 gold back 30%, 10 gold back 20%.
+- **Devil heart**: when you die in the arena you get 5 s to press `E`: full heal and a boost for that fight,
+  then -10% of every stat for the rest of the match. **Golden spear**: whoever it cuts hits 30% harder for 5 s.
+All numbers are at the bottom of `shared/data.js` (`KNIGHT`, `SHRINE`, `DEVIL`, `RAGE`).
+
+## Lag and bandwidth
+Messages are compressed, moving pictures go out 30 times a second, and on a slow connection old ones are
+dropped instead of queued. If a player's messages stop for 0.7 s, their fighter stops walking.

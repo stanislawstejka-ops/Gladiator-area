@@ -13,6 +13,8 @@ export const WEAPONS = {
   hammer: { name: 'Hammer', weight: 4.0, damage: 29, durability: 150,  speed: 9,  strength: 17, length: 1.0,  width: 0.16, price: 120, grip: 1.0, material: 'metal' },
   spear:  { name: 'Spear',  weight: 1.8, damage: 15, durability: 80,   speed: 12, strength: 10,  length: 1.7,  width: 0.10, price: 80,  grip: 0.25, material: 'wood' },
   goblin_blade: { name: 'Goblin blade', weight: 1.2, damage: 19, durability: 300, speed: 15, strength: 10, length: 1.0, width: 0.14, price: 0, grip: 1.0, material: 'metal' }, // quest reward, not sold
+  lance:  { name: "Knight's lance", weight: 3.0, damage: 24, durability: 260, speed: 11, strength: 12, length: 2.0, width: 0.12, price: 0, grip: 0.25, material: 'metal' }, // beat the knight
+  gold_spear: { name: 'Golden spear', weight: 2.0, damage: 34, durability: 90, speed: 12, strength: 10, length: 1.7, width: 0.10, price: 0, grip: 0.25, material: 'metal' }, // from the shrine
   shield: { name: 'Shield', weight: 2.5, damage: 6,  durability: 160,  speed: 10, strength: 10, length: 0.2,  width: 1.0,  price: 60,  grip: 0, material: 'wood' },
 };
 
@@ -195,7 +197,7 @@ export const BEAM = { charge: 1.6, fire: 1.2 }; // the god's head: once per head
 export const LIFT = { margin: 3, struggle: 0.55, cant: 0.3 }; // short by up to "margin" = you struggle, more = you can't lift it
 export const armStrength = (l, side) => {
   const b = l.body[side];
-  return b ? (BODY.arm[b].str + ((l.train[side] || 0) + (l.train.chest || 0) / 2) * 2) * (b === 'rot' ? ROT.strength : 1) : 0;
+  return b ? (BODY.arm[b].str + ((l.train[side] || 0) + (l.train.chest || 0) / 2) * 2) * (b === 'rot' ? ROT.strength : 1) * cursed(l) : 0;
 };
 export function lifting(strength, type) {
   const need = WEAPONS[type]?.strength || 0;
@@ -204,3 +206,13 @@ export function lifting(strength, type) {
 export const liftSpeed = state => state === 'ok' ? 1 : LIFT[state];
 // too heavy to raise: the tip stays pointed down, whatever the mouse says
 export const dragged = (angle, facing) => Math.sin(angle) >= 0.5 ? angle : facing > 0 ? Math.PI / 6 : Math.PI * 5 / 6;
+
+// ---- the knight in the Old Street. Win and his lance is yours. ----
+export const KNIGHT = { x: 6320, hp: 500, horseHp: 300, timeLimit: 240, change: 2.4, tell: 1.0, stun: 1.8,
+  charge: 40, chargeSpeed: 640, stomp: 38, arms: 40, mud: 18, mudTime: 1.15, fire: 34, fireReach: 440, lance: 32, lanceSpeed: 720, fetchSpeed: 150 };
+// ---- the god of luck's shrine. Chances are in percent and add up to 100. ----
+export const SHRINE = { x: 5630, price: 30, more: 60, less: 10, odds: { heart: 12.5, spear: 12.5, nothing: 25, more: 30, less: 20 } };
+// ---- the heart of the devil: stand up again after dying in the arena, then pay for it ----
+export const DEVIL = { window: 5, loss: 0.1 };
+export const cursed = l => (1 - DEVIL.loss) ** (l.cursed || 0);
+export const RAGE = { bonus: 1.3, time: 5 }; // whoever the golden spear hits
