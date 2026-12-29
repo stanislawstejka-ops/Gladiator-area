@@ -1,7 +1,7 @@
 // The goblins' quest: the goblins and their talk, the crystals and the door in the cave, the troll, and skeletons.
 import { WORLD, LANE, GOBLINS, DOOR, TROLL, STREET, OLD_GOD, MOUNTAIN_PATH } from '/shared/data.js';
-import { drawTown } from './town.js';
-import { art, drawBuilding } from './render.js';
+import { drawTown, drawRow } from './town.js';
+import { art } from './render.js';
 
 const G = WORLD.ground;
 const TOP = G + LANE.min - 16; // back edge of the floor you can walk on
@@ -44,11 +44,10 @@ function prop(ctx, kind, x) {
   else for (const [a, h] of [[-44, 40], [-8, 52], [26, 34]]) { box('#c9b7a0', a, -h, 30, h); box('#a89680', a + 9, -h - 8, 12, 10); box('#5a3f36', a + 9, -h, 12, 3); }
 }
 // an ordinary street, like the main one: houses behind, things to hide crystals in along the front
-const HOMES = [['dark', 5330, 4.5], ['house', 5640, 5], ['forge', 5960, 4], ['dark', 6280, 5], ['house', 6600, 4.5], ['dark', 6900, 4]];
 export function drawStreet(ctx, cam, img) { // drawn in screen coordinates; cam = how far the view has scrolled
   drawTown(ctx, cam - STREET.x0 + 1800);
   ctx.imageSmoothingEnabled = false;
-  for (const [sprite, x, k] of HOMES) drawBuilding(ctx, sprite, x - cam, k);
+  drawRow(ctx, STREET.x0 - cam, STREET.w);
   ctx.save(); ctx.translate(-cam, 0);
   arch(ctx, STREET.x0 + 110, 'Back to town');
   STREET.spots.forEach((x, i) => prop(ctx, PROPS[i], x));

@@ -66,3 +66,16 @@ button.ex span,#rep span{position:relative;text-shadow:1px 1px #15151f}
 .pack{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
 .pack .sq{width:70px;min-height:0}.pack .sq button.go{background:#3ca370;padding:1px 6px;margin:1px;min-width:0;border:2px solid #15151f;font-size:10px}
 .pack .sq button:disabled{opacity:.4}
+/* health: your bar with the number on it, then one picture per limb */
+.health{display:flex;align-items:center;gap:5px;margin:2px 0}
+.hbar{position:relative;flex:1 1 150px;max-width:230px;aspect-ratio:80/25}
+.hbar i{position:absolute;inset:0;background-size:100% 100%;image-rendering:pixelated}
+.hbar span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:16px;color:#fff;text-shadow:1px 1px 0 #15151f,-1px -1px 0 #15151f,1px -1px 0 #15151f,-1px 1px 0 #15151f}
+.limbs{display:grid;grid-template-columns:repeat(3,auto);gap:1px 6px}
+.limb{display:flex;align-items:center;gap:2px;font-size:11px;line-height:1;min-width:44px}
+.limb .ico{width:18px;height:22px;background:center/contain no-repeat;image-rendering:pixelated}
+.limb .flip{transform:scaleX(-1)}
+.limb small{display:none}
+.limb.good b{color:#8fde5d}.limb.hurt b{color:#f2c14e}.limb.low b,.limb.lost b{color:#ea5648}
+.limb.hurt .ico{filter:hue-rotate(-55deg) saturate(1.5)}.limb.low .ico{filter:hue-rotate(-95deg) saturate(2) brightness(.95)}.limb.lost .ico{filter:grayscale(1);opacity:.3}
+b.struggle{color:#f2c14e}b.cant{color:#ea5648}

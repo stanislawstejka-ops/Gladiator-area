@@ -2,17 +2,17 @@
 export const WORLD = { w: 960, h: 540, ground: 470, scale: 50 }; // scale = pixels per physics metre
 
 export const WEAPONS = {
-  staff1: { name: 'Frost staff',   weight: 1.6, damage: 7,  durability: 90,  speed: 12, strength: 8, length: 0.8, width: 0.12, price: 110, material: 'wood', magic: 11, grip: 1.0 },
-  staff2: { name: 'Ice staff',     weight: 1.7, damage: 8,  durability: 100, speed: 12, strength: 8, length: 0.8, width: 0.12, price: 160, material: 'wood', magic: 16, grip: 1.0 },
-  staff3: { name: 'Blizzard staff', weight: 1.8, damage: 9, durability: 120, speed: 12, strength: 9, length: 0.85, width: 0.12, price: 220, material: 'wood', magic: 22, grip: 1.0 },
+  staff1: { name: 'Frost staff',   weight: 1.6, damage: 7,  durability: 90,  speed: 12, strength: 9, length: 0.8, width: 0.12, price: 110, material: 'wood', magic: 11, grip: 1.0 },
+  staff2: { name: 'Ice staff',     weight: 1.7, damage: 8,  durability: 100, speed: 12, strength: 10, length: 0.8, width: 0.12, price: 160, material: 'wood', magic: 16, grip: 1.0 },
+  staff3: { name: 'Blizzard staff', weight: 1.8, damage: 9, durability: 120, speed: 12, strength: 10, length: 0.85, width: 0.12, price: 220, material: 'wood', magic: 22, grip: 1.0 },
   fist:   { name: 'Fist',   weight: 0.6, damage: 8,  durability: 9999, speed: 15, strength: 0,  length: 0,    width: 0,    price: 0,   material: 'flesh' },
-  sword:  { name: 'Sword',  weight: 1.5, damage: 16, durability: 120,  speed: 14, strength: 9,  length: 1.1,  width: 0.14, price: 70,  grip: 1.0, material: 'metal' },
-  axe:    { name: 'Axe',    weight: 2.6, damage: 22, durability: 110,  speed: 11, strength: 12, length: 0.95, width: 0.16, price: 90,  grip: 1.0, material: 'metal' },
-  axe_blue:  { name: 'Blue axe',  weight: 2.2, damage: 25, durability: 130, speed: 12, strength: 12, length: 0.95, width: 0.16, price: 140, grip: 1.0, material: 'metal' },
-  axe_skull: { name: 'Skull axe', weight: 3.4, damage: 31, durability: 140, speed: 10, strength: 14, length: 0.95, width: 0.16, price: 190, grip: 1.0, material: 'metal' },
-  hammer: { name: 'Hammer', weight: 4.0, damage: 29, durability: 150,  speed: 9,  strength: 15, length: 1.0,  width: 0.16, price: 120, grip: 1.0, material: 'metal' },
-  spear:  { name: 'Spear',  weight: 1.8, damage: 15, durability: 80,   speed: 12, strength: 9,  length: 1.7,  width: 0.10, price: 80,  grip: 0.25, material: 'wood' },
-  goblin_blade: { name: 'Goblin blade', weight: 1.2, damage: 19, durability: 300, speed: 15, strength: 8, length: 1.0, width: 0.14, price: 0, grip: 1.0, material: 'metal' }, // quest reward, not sold
+  sword:  { name: 'Sword',  weight: 1.5, damage: 16, durability: 120,  speed: 14, strength: 10,  length: 1.1,  width: 0.14, price: 70,  grip: 1.0, material: 'metal' },
+  axe:    { name: 'Axe',    weight: 2.6, damage: 22, durability: 110,  speed: 11, strength: 13, length: 0.95, width: 0.16, price: 90,  grip: 1.0, material: 'metal' },
+  axe_blue:  { name: 'Blue axe',  weight: 2.2, damage: 25, durability: 130, speed: 12, strength: 13, length: 0.95, width: 0.16, price: 140, grip: 1.0, material: 'metal' },
+  axe_skull: { name: 'Skull axe', weight: 3.4, damage: 31, durability: 140, speed: 10, strength: 16, length: 0.95, width: 0.16, price: 190, grip: 1.0, material: 'metal' },
+  hammer: { name: 'Hammer', weight: 4.0, damage: 29, durability: 150,  speed: 9,  strength: 17, length: 1.0,  width: 0.16, price: 120, grip: 1.0, material: 'metal' },
+  spear:  { name: 'Spear',  weight: 1.8, damage: 15, durability: 80,   speed: 12, strength: 10,  length: 1.7,  width: 0.10, price: 80,  grip: 0.25, material: 'wood' },
+  goblin_blade: { name: 'Goblin blade', weight: 1.2, damage: 19, durability: 300, speed: 15, strength: 10, length: 1.0, width: 0.14, price: 0, grip: 1.0, material: 'metal' }, // quest reward, not sold
   shield: { name: 'Shield', weight: 2.5, damage: 6,  durability: 160,  speed: 10, strength: 10, length: 0.2,  width: 1.0,  price: 60,  grip: 0, material: 'wood' },
 };
 
@@ -190,3 +190,17 @@ export const MOUNTAIN_PATH = { x: 7045 };      // the way up, at the far end of 
 export const GOLEMS = { hp: 260, box: 50, smash: 40, stomp: 30, laser: 18, speed: 34, tell: 1.15, rest: 1.3, punch: 35, fall: 22, step: 5 };
 export const GOD = { hp: 620, thunder: 45, dash: 30, wave: 28, stun: 2.2, timeLimit: 300, promised: 2000 };
 export const BEAM = { charge: 1.6, fire: 1.2 }; // the god's head: once per head, in the arena
+
+// ---- lifting. A weapon's "strength" is what your arm needs. Muscles come from the gym or from a bought arm. ----
+export const LIFT = { margin: 3, struggle: 0.55, cant: 0.3 }; // short by up to "margin" = you struggle, more = you can't lift it
+export const armStrength = (l, side) => {
+  const b = l.body[side];
+  return b ? (BODY.arm[b].str + ((l.train[side] || 0) + (l.train.chest || 0) / 2) * 2) * (b === 'rot' ? ROT.strength : 1) : 0;
+};
+export function lifting(strength, type) {
+  const need = WEAPONS[type]?.strength || 0;
+  return strength >= need ? 'ok' : need - strength <= LIFT.margin ? 'struggle' : 'cant';
+}
+export const liftSpeed = state => state === 'ok' ? 1 : LIFT[state];
+// too heavy to raise: the tip stays pointed down, whatever the mouse says
+export const dragged = (angle, facing) => Math.sin(angle) >= 0.5 ? angle : facing > 0 ? Math.PI / 6 : Math.PI * 5 / 6;

@@ -35,19 +35,39 @@ const rampart = layer(0.35, (x, W) => {
     box(x, '#3d3f55', a + 38, 258, 14, 26);
   }
 });
+// one half-timbered town house standing on "ground"
+function house(x, r, a, ground, w, h, wall, roof) {
+  const top = ground - h, beam = '#5a3f36';
+  box(x, beam, a + w - 30, top - 52, 14, 40); // chimney
+  spire(x, roof, a - 10, top, w + 20, 56 + Math.floor(r() * 3) * 8);
+  box(x, wall, a, top, w, h);
+  for (const [bx, by, bw, bh] of [[0, 0, w, 6], [0, h / 2 - 3, w, 6], [0, 0, 6, h], [w - 6, 0, 6, h], [w / 2 - 3, 0, 6, h / 2]]) box(x, beam, a + bx, top + by, bw, bh);
+  for (let i = 0; i < h / 2 - 8; i += 4) { box(x, beam, a + 6 + i, top + 6 + i, 6, 4); box(x, beam, a + w - 12 - i, top + 6 + i, 6, 4); }
+  for (const wx of [w / 2 - 26, w / 2 + 10]) { box(x, beam, a + wx, top + 14, 18, 22); box(x, r() < 0.4 ? '#f2c14e' : '#4b5b7c', a + wx + 3, top + 17, 12, 16); box(x, beam, a + wx + 8, top + 17, 2, 16); }
+  box(x, beam, a + w / 2 - 14, ground - 40, 28, 40); box(x, '#8a5a3a', a + w / 2 - 10, ground - 36, 20, 36); box(x, '#f2c14e', a + w / 2 + 4, ground - 20, 4, 4);
+}
+// a whole row of those houses, close up: the Old Street
+let row;
+export function drawRow(ctx, left, width) {
+  const k = 1.7;
+  if (!row) {
+    row = document.createElement('canvas'); row.width = width; row.height = WORLD.h;
+    const x = row.getContext('2d'), r = dice(5);
+    x.scale(k, k);
+    for (let a = 8, i = 0; a < width / k; i++) {
+      const w = 112 + Math.floor(r() * 4) * 16, h = 88 + Math.floor(r() * 4) * 16;
+      house(x, r, a, (WORLD.ground - 6) / k, w, h, ['#e4d3ad', '#d9c29a', '#c9b7a0', '#e8dcc0'][i % 4], ['#a4483f', '#7c3f52', '#8a5a3a', '#4f5a86'][(i * 3) % 4]);
+      a += w + 18;
+    }
+  }
+  ctx.drawImage(row, Math.round(left), 0);
+}
 const houses = layer(0.6, (x, W) => {
   const r = dice(11);
   for (let a = -20; a < W;) {
     const w = 96 + Math.floor(r() * 5) * 16, h = 88 + Math.floor(r() * 5) * 16, top = G - h;
     const wall = ['#e4d3ad', '#d9c29a', '#c9b7a0', '#e8dcc0'][Math.floor(r() * 4)], roof = ['#a4483f', '#7c3f52', '#8a5a3a', '#4f5a86'][Math.floor(r() * 4)];
-    const beam = '#5a3f36';
-    box(x, '#5a3f36', a + w - 30, top - 52, 14, 40); // chimney
-    spire(x, roof, a - 10, top, w + 20, 56 + Math.floor(r() * 3) * 8);
-    box(x, wall, a, top, w, h);
-    for (const [bx, by, bw, bh] of [[0, 0, w, 6], [0, h / 2 - 3, w, 6], [0, 0, 6, h], [w - 6, 0, 6, h], [w / 2 - 3, 0, 6, h / 2]]) box(x, beam, a + bx, top + by, bw, bh);
-    for (let i = 0; i < h / 2 - 8; i += 4) { box(x, beam, a + 6 + i, top + 6 + i, 6, 4); box(x, beam, a + w - 12 - i, top + 6 + i, 6, 4); }
-    for (const wx of [w / 2 - 26, w / 2 + 10]) { box(x, beam, a + wx, top + 14, 18, 22); box(x, r() < 0.4 ? '#f2c14e' : '#4b5b7c', a + wx + 3, top + 17, 12, 16); box(x, beam, a + wx + 8, top + 17, 2, 16); }
-    box(x, beam, a + w / 2 - 14, G - 40, 28, 40); box(x, '#8a5a3a', a + w / 2 - 10, G - 36, 20, 36); box(x, '#f2c14e', a + w / 2 + 4, G - 20, 4, 4);
+    house(x, r, a, G, w, h, wall, roof);
     a += w + 26 + Math.floor(r() * 4) * 16;
   }
   x.fillStyle = 'rgba(159,208,236,0.22)'; x.globalCompositeOperation = 'source-atop'; x.fillRect(0, 0, W, WORLD.h); // a bit of haze keeps the shops in front

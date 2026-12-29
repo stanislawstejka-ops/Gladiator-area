@@ -127,7 +127,7 @@ export class Match {
     else if (boss.over === 'leave') this.god.stage = 'done';
     else if (boss.god) this.god.stage = 'god';
     const f = this.fight.f[i]; f.inside = null; f.keys = {}; f.fire = false;
-    this.send(this.players[i], { t: 'bossend', won, kind: mountain ? 'mountain' : 'troll', left: boss.over === 'leave' });
+    this.send(this.players[i], { t: 'bossend', won, kind: mountain ? 'mountain' : 'troll', left: boss.over === 'leave', god: !!(mountain && boss.god) });
     this.sync();
   }
   // which fight a player's battle keys go to

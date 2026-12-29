@@ -365,11 +365,10 @@ export function drawScene(ctx, phase, cam = 0) {
   drawFolk(ctx, cam);
 }
 
-// a house standing on the street, its door step on the ground
-export function drawBuilding(ctx, sprite, x, scale) {
-  const im = img[sprite], w = im.width / im.u * scale, h = im.height / im.u * scale;
-  if (x + w / 2 < 0 || x - w / 2 > WORLD.w) return;
-  ctx.drawImage(im, x - w / 2, WORLD.ground + 2 - baseRow(im) * scale, w, h);
+const urls = new Map(); // a sprite as a picture the page can use
+export function spriteUrl(name) {
+  if (!urls.has(name)) { const s = img[name], c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').drawImage(s, 0, 0); urls.set(name, c.toDataURL()); }
+  return urls.get(name);
 }
 // a little picture of anything you can wear or hold, for the equipment squares
 const icons = new Map();

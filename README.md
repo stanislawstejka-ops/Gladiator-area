@@ -102,3 +102,17 @@ Beating the god gives you his head. **T** in the arena fires it, once. A rival w
 is burnt away. With a weapon they keep head, torso and that arm; with a shield, head, torso and both arms. The rest burns off.
 
 Numbers to tune are `GOLEMS`, `GOD` and `BEAM` in `shared/data.js`.
+
+## Lifting weapons
+Each weapon asks for arm strength. A fresh arm has 10; each dumbbell level adds 2, push-ups add 1 per level, a muscle arm starts at 15.
+
+| Weapon | Needs |
+| --- | --- |
+| Staffs | 9-10 |
+| Sword, spear, shield, goblin blade | 10 |
+| Axe, blue axe | 13 |
+| Skull axe | 16 |
+| Hammer | 17 |
+
+Short by 1-3: the hand is slow ("struggling"). Short by more: the weapon can't be raised ("TOO HEAVY").
+The numbers are `strength` in `WEAPONS` and `LIFT` in `shared/data.js`.

@@ -1,7 +1,7 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, armStrength, lifting, liftSpeed, dragged } from '/shared/data.js';
 import * as M from './mountain.js';
 import * as Q from './quest.js';
-import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene, itemIcon } from './render.js';
+import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene, itemIcon, spriteUrl } from './render.js';
 import { url } from './sprites.js';
 import { play, unlock } from './audio.js';
 import { RITUAL } from './creatures.js';
@@ -38,7 +38,7 @@ function connect(join) {
       boss = null; door = null; shop = null; leaving = performance.now(); for (const k in keys) keys[k] = false;
       dialog = null;
       const text = m.kind === 'troll' ? (m.won ? 'You have the troll head! Take it to the goblins.' : 'The troll threw you out. The door stays open: try again.')
-        : m.won ? "You have the god's head! Press T in the arena. Once." : m.left ? 'You walked away with nothing.' : 'You were beaten. The path stays open: try again.';
+        : m.won ? "You have the god's head! Press T in the arena. Once." : m.left ? 'You walked away with nothing.' : m.god ? 'The god threw you down. He waits in the mountains: take the path.' : 'You were beaten. The path stays open: try again.';
       toast = { text, at: performance.now() };
     }
     else if (m.t === 'snap') {
@@ -166,7 +166,7 @@ function talk() {
 const godQuest = () => state?.god || {};
 const godMine = () => godQuest().owner === you;
 const townAt = () => state?.phase === 'city' && !door ? snaps.at(-1)?.f[you] : null;
-const nearOld = () => { const me = townAt(); return !!me && godQuest().stage !== 'done' && Math.abs(me.x - OLD_GOD.x) < 75; };
+const nearOld = () => { const me = townAt(); return !!me && !['god', 'done'].includes(godQuest().stage) && Math.abs(me.x - OLD_GOD.x) < 75; };
 const nearPath = () => { const me = townAt(); return !!me && godMine() && ['mountain', 'god'].includes(godQuest().stage) && Math.abs(me.x - MOUNTAIN_PATH.x) < 75; };
 function say(key) {
   dialog = { key, lines: Q.TALK[key], i: 0, at: performance.now() };
@@ -367,7 +367,7 @@ function ware(id) {
   if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, info: `blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id)} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}${a.ore ? '<br>needs blue ore' : ''}` }; }
   const w = WEAPONS[id];
   return { id, name: w.name, price: w.price, icon: /axe|staff|goblin/.test(id) ? id : null,
-    info: w.magic ? `magic ${w.magic}<br>click to cast<br>12 charges` : `dmg ${w.damage} · ${Math.round(itemWeight(id))} kg<br>str ${w.strength} · dur ${w.durability}` };
+    info: w.magic ? `magic ${w.magic}<br>12 charges · str ${w.strength}` : `dmg ${w.damage} · ${Math.round(itemWeight(id))} kg<br>needs str ${w.strength} · dur ${w.durability}` };
 }
 function owned(it, l) {
   if (it.id === 'bow') return l.bow;
@@ -438,10 +438,15 @@ function square(label, items) {
     `<button title="${it.name}${it.off ? ' - take off' : ''}" ${it.off ? `data-off="${it.off}"` : 'disabled'}><img src="${itemIcon(it.type)}" alt="${it.name}">${it.note ? `<i>${it.note}</i>` : ''}</button>`).join('') +
     `</div><span>${items.map(it => it.name).join('<br>') || 'empty'}</span></div>`;
 }
+// tells you when your muscles are not up to what is in that hand
+function liftNote(l, side, type) {
+  const state = lifting(armStrength(l, side), type);
+  return state === 'ok' ? '' : ` <b class="${state}">${state === 'cant' ? 'TOO HEAVY' : 'struggling'} (${Math.round(armStrength(l, side))}/${WEAPONS[type].strength} str)</b>`;
+}
 function bagHtml(l) {
   const full = l.backpack.length >= BACKPACK;
   const worn = slot => { const it = slot.startsWith('arm') ? l.weapons[slot] : l.armor[slot];
-    return it && it.dur > 0 ? [{ type: it.type, name: itemName(it.type), note: Math.ceil(it.dur), off: full ? '' : slot }] : []; };
+    return it && it.dur > 0 ? [{ type: it.type, name: itemName(it.type) + (slot.startsWith('arm') ? liftNote(l, slot, it.type) : ''), note: Math.ceil(it.dur), off: full ? '' : slot }] : []; };
   const second = [...(l.bow ? [{ type: 'bow', name: 'Bow (F)', note: l.arrows }] : []), ...(l.godHead ? [{ type: 'god_head', name: "God's head (T)" }] : [])];
   const fits = (type, side) => ARMOR[type] ? !(isCentaur(l) && ['greaves', 'boots'].includes(ARMOR[type].slot)) : l.body['arm' + side] && l.body['arm' + side] !== 'rot';
   const use = (it, i, side, label) => `<button class="go" data-use="${i}" data-side="${side}" ${fits(it.type, side) ? '' : 'disabled'}>${label}</button>`;
@@ -517,22 +522,29 @@ function ui() {
   if (!over) delete menu.dataset.over;
   drawShop(); hud();
 }
+function healthArt() {
+  const css = document.createElement('style'), pic = (sel, name) => `${sel}{background-image:url(${spriteUrl(name)})}`;
+  css.textContent = pic('.hbar .empty', 'hp_empty') + pic('.hbar .full', 'hp_full') + ['head', 'torso', 'arm', 'leg'].map(n => pic('.ico.' + n, 'hp_' + n)).join('');
+  document.head.append(css);
+}
 function hud() {
   if (!state || state.players.length < 2) return;
   const snap = snaps.at(-1)?.f;
   const card = i => {
     const inBoss = boss && i === you, l = inBoss ? boss.l : state.players[i], s = inBoss ? boss.snaps.at(-1).f[0] : snap?.[i];
-    const parts = PARTS.map(p => {
+    const limbs = ['head', 'armL', 'legL', 'torso', 'armR', 'legR'].map(p => {
       const d = l.body[p] && BODY[p.replace(/[LR]$/, '')][l.body[p]];
       const max = d ? d.hp + (p === 'torso' ? l.vigor : 0) : 0, hp = s ? s.parts[p] : max;
-      const pct = max ? Math.round(100 * hp / max) : 0;
-      return `<span style="color:${pct > 60 ? '#8fde5d' : pct > 25 ? '#f2c14e' : '#ea5648'}">${PART_NAMES[p]} ${pct ? pct + '%' : 'LOST'}</span>`;
+      const pct = max && hp > 0 ? Math.max(1, Math.round(100 * hp / max)) : 0;
+      const tone = pct > 60 ? 'good' : pct > 25 ? 'hurt' : pct ? 'low' : 'lost';
+      return `<div class="limb ${p} ${tone}" title="${PART_NAMES[p]}"><i class="ico ${p.replace(/[LR]$/, '')}${p.endsWith('R') ? ' flip' : ''}"></i><b>${pct}%</b><small>${PART_NAMES[p].replace('Left', 'L').replace('Right', 'R')}</small></div>`;
     }).join('');
-    const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${WEAPONS[w.type].name} ${Math.ceil(w.dur)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
+    const hp = s ? Math.max(0, s.hp) : null, max = s ? s.max : 0, ratio = s ? hp / max : 1;
+    const health = `<div class="health"><div class="hbar"><i class="empty"></i><i class="full" style="clip-path:inset(0 ${ratio >= 1 ? 0 : ratio <= 0 ? 100 : (100 - (11 + 55 * ratio) / .8).toFixed(1)}% 0 0)"></i><span>${s ? `${hp} / ${max}` : ''}</span></div><div class="limbs">${limbs}</div></div>`;
+    const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${WEAPONS[w.type].name} ${Math.ceil(w.dur)}${liftNote(l, side, w.type)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
     const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
     return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${rootArm(l) ? ' · R: roots' : ''}${Object.values(l.weapons).some(w => w?.type === 'goblin_blade') ? ' · G: skeletons' : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · T: god's head" : ''}
-      <div class="bar"><i style="width:${s ? 100 * s.hp / s.max : 100}%"></i></div>
-      <div class="parts">${parts}</div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div>`;
+      ${health}<div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div></div>`;
   };
   const mid = state.paused ? 'Rival disconnected…' : boss ? 'BOSS FIGHT' : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? `Rival is in the mountains<br>${state.time}s (stopped)` : quest().stage === 'fight' ? `Rival fights the troll<br>${state.time}s (stopped)` : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
   $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
@@ -560,9 +572,9 @@ function predictArm(s, t) {
   const side = s.act, server = mine().arms[side];
   if (!server || s.dead || s.down || s.bow || state.phase === 'result') { own = null; return s; }
   const l = state.players[you], def = WEAPONS[server[1]] || WEAPONS.fist, kind = l.body[side] || 'flesh';
-  const strength = BODY.arm[kind].str + (l.train[side] + l.train.chest / 2) * 2;
-  const max = def.speed * (def.strength ? Math.min(1, strength / def.strength) : 1);
-  const target = Math.atan2(mouse.y - (s.y + s.z - 35), mouse.x + (state.phase === 'city' && !boss ? cam : 0) - (s.x + (side === 'armL' ? -18 : 18)));
+  const lift = lifting(armStrength(l, side), server[1]), max = def.speed * liftSpeed(lift);
+  let target = Math.atan2(mouse.y - (s.y + s.z - 35), mouse.x + (state.phase === 'city' && !boss ? cam : 0) - (s.x + (side === 'armL' ? -18 : 18)));
+  if (lift === 'cant') target = dragged(target, s.f);
   if (!own || own.side !== side) own = { side, a: server[0], t };
   const dt = Math.min(0.05, (t - own.t) / 1000); own.t = t;
   own.a += Math.max(-max, Math.min(max, wrapAngle(target - own.a) * 30)) * dt;
@@ -743,7 +755,7 @@ function frame() {
         Q.drawArch(ctx);
         if (questMine() && quest().stage === 'crystal') for (const c of quest().crystals) if (searched.has(c.x)) Q.drawCrystal(ctx, c, WORLD.ground, t);
         Q.drawGoblins(ctx, t, quest().owner === null || (questMine() && quest().stage === 'head'));
-        Q.drawOldGod(ctx, t, godQuest().owner === null, godQuest().stage === 'done');
+        Q.drawOldGod(ctx, t, godQuest().owner === null, ['god', 'done'].includes(godQuest().stage));
         const x = wildHorse();
         if (x !== null) { const v = horseSpeed(townTime(), you); ctx.save(); ctx.translate(x, WORLD.ground); horse(ctx, { an: x / 14, gait: Math.abs(v) < 20 ? 'stand' : Math.abs(v) > 80 ? 'run' : 'walk', dir: Math.sign(v) }); ctx.restore(); }
         drawPets(f, t);
@@ -796,4 +808,4 @@ function frame() {
   }
   requestAnimationFrame(frame);
 }
-load().then(frame);
+load().then(x => { healthArt(); frame(x); });

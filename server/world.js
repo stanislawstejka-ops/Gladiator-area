@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf, armStrength, lifting, liftSpeed, dragged } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -195,6 +195,12 @@ export class Fight {
     const train = part.startsWith('arm') ? f.l.train[part] + f.l.train.chest / 2 : f.l.train.legs;
     const health = 0.6 + 0.4 * f.parts[part] / BODY[kindOf(part)][b].hp; // hurt limbs get weaker
     return (BODY[kindOf(part)][b].str + train * 2) * health * (f.rage ? 1.35 : 1) * (b === 'rot' ? ROT.strength : 1);
+  }
+
+  // muscles only (a hurt arm does not suddenly drop your sword)
+  lift(f, side) {
+    const str = armStrength(f.l, side) * (f.rage ? 1.35 : 1);
+    return lifting(str, f.arms[side].w);
   }
 
   input(i, msg) {
@@ -490,8 +496,9 @@ export class Fight {
       const a = f.arms[side], def = WEAPONS[a.w], str = this.strength(f, side);
       const on = (f.bow || side === f.active) && !f.dead && !f.down;
       if (on) a.target = f.bow ? f.aimAngle : Math.atan2(dy, dx);
-      const ratio = def.strength ? Math.min(1, str / def.strength) : 1; // too weak = sluggish
+      const lift = this.lift(f, side), ratio = liftSpeed(lift); // too weak = sluggish, far too weak = it drags
       const max = def.speed * ratio;
+      if (lift === 'cant') a.target = dragged(a.target ?? Math.PI / 2, f.facing);
       if (a.w !== 'fist' && a.facing !== f.facing) this.grip(f, side);
       a.joint.setMotorSpeed(clamp(wrap(a.target - a.body.getAngle()) * 30, -max, max));
       a.joint.setMaxMotorTorque(f.dead || f.down ? 2 : str * 30 * ratio * ratio * (on ? 1 : 0.5));
