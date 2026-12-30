@@ -19,7 +19,7 @@ m.message(p, { t: 'catch', kind: 'rot' }); assert.ok(!p.l.caught.rot, 'the rot i
 shop('cave'); m.message(p, { t: 'catch', kind: 'rot' }); assert.ok(p.l.caught.rot);
 
 p.l.money = 2000;
-shop('smith'); for (const item of ['leather_greaves', 'sword']) m.message(p, { t: 'buy', shop: 'smith', item, side: 'armL' });
+shop('smith'); for (const item of ['set_leather', 'sword']) m.message(p, { t: 'buy', shop: 'smith', item, side: 'armL' });
 m.message(p, { t: 'buy', shop: 'smith', item: 'axe', side: 'armL' });
 assert.equal(p.l.weapons.armL.type, 'axe'); assert.deepEqual(p.l.backpack.map(i => i.type), ['sword'], 'the old weapon is kept');
 m.message(p, { t: 'equip', index: 0, side: 'R' }); assert.equal(p.l.weapons.armR.type, 'sword'); assert.equal(p.l.backpack.length, 0);

@@ -64,9 +64,9 @@ export class KnightFight extends BossFight {
   }
   flyArrows() {
     this.arrows = this.arrows.filter(r => {
-      r.vy += (r.magic ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
+      r.vy += (r.magic || r.bullet ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
       const x = r.x * S, y = r.y * S, o = this.foeAt(x, y, -8);
-      if (o && this.level2(o, r.z)) { this.hurtFoe(o, r.magic || r.leaf || BOW.minDamage + (BOW.maxDamage - BOW.minDamage) * r.charge, x, y, 'blade'); return false; }
+      if (o && this.level2(o, r.z)) { this.hurtFoe(o, this.arrowDamage(r), x, y, 'blade'); return false; }
       return r.life > 0 && y < G && x > 10 && x < WORLD.w - 10;
     });
   }
@@ -217,6 +217,6 @@ export class KnightFight extends BossFight {
         lance: this.lance && { x: r(this.lance.x), z: r(this.lance.z), dir: this.lance.dir, stuck: this.lance.stuck },
         mud: this.mud.map(m => [r(m.x0), r(m.tx), r(m.z), t2(m.t)]) },
       left: r(KNIGHT.timeLimit - this.time),
-      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
+      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : a.bullet ? 3 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
   }
 }

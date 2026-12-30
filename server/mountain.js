@@ -76,10 +76,10 @@ export class MountainFight extends BossFight {
   }
   flyArrows() {
     this.arrows = this.arrows.filter(r => {
-      r.vy += (r.magic ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
+      r.vy += (r.magic || r.bullet ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
       const x = r.x * S, y = r.y * S;
       const t = this.targets().find(t => this.touching(t, x, y, r.z, -8));
-      if (t) { t.hit(r.magic || r.leaf || BOW.minDamage + (BOW.maxDamage - BOW.minDamage) * r.charge); return false; }
+      if (t) { t.hit(this.arrowDamage(r)); return false; }
       return r.life > 0 && y < G && x > 10 && x < WORLD.w - 10;
     });
   }
@@ -282,6 +282,6 @@ export class MountainFight extends BossFight {
       god: k && { x: r(k.x), y: r(k.y), z: r(k.z), face: k.face, hp: k.hp, st: k.st, t: t(k.t), atk: k.atk, lane: r(k.lane || 0), from: r(k.from || 0) },
       head: this.phase === 'loot' && !this.took ? this.head : null, took: this.took },
       bl: this.bolts.map(b => [r(b.x), r(b.y + b.z), t(Math.atan2(b.vy, b.vx))]), wv: this.waves.map(w => [r(w.x), w.dir]), rk: [],
-      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
+      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : a.bullet ? 3 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
   }
 }

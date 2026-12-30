@@ -27,10 +27,10 @@ match.message(p, { t: 'inside', shop: 'cave' });
 assert.equal(p.cave[deep].length, CAVE_LEVELS[deep].count - 1, 'mined ore does not come back in the same visit');
 
 p.l.money = 1000; goTo('smith');
-match.message(p, { t: 'buy', shop: 'smith', item: 'diamond_chest' });
+match.message(p, { t: 'buy', shop: 'smith', item: 'set_diamond' });
 assert.ok(!p.l.armor.chest, 'one blue ore is not enough');
-match.message(p, { t: 'buy', shop: 'smith', item: 'diamond_boots' });
-assert.equal(p.l.armor.boots.type, 'diamond_boots'); assert.equal(p.l.ores.blue, 0);
+p.l.ores.blue = 5; match.message(p, { t: 'buy', shop: 'smith', item: 'set_diamond' });
+assert.equal(p.l.armor.boots.type, 'diamond_boots'); assert.equal(p.l.armor.bracersR.type, 'diamond_shoulders'); assert.equal(p.l.ores.blue, 0);
 
 p.l.ores.red = 3; const money = p.l.money;
 match.message(p, { t: 'sellore', kind: 'red' });

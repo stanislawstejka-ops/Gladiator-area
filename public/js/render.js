@@ -1,4 +1,4 @@
-import { WORLD, CITY, SHOPS, ARMOR, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf } from '/shared/data.js';
+import { WORLD, CITY, SHOPS, ARMOR, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf, SETS } from '/shared/data.js';
 
 import { loadSprites, url } from './sprites.js';
 import { drawTown, townsfolk } from './town.js';
@@ -145,7 +145,9 @@ export const leaf = (ctx, x, y) => drawLeaf(ctx, img, x, y);
 export const ritualScene = (ctx, ritual, t, player, sound) => drawRitual(ctx, img, ritual, t, player, sound);
 // Draw a weapon with its handle in the hand. (0,0) is the hand; +x points away from the handle.
 function drawWeapon(ctx, w) {
-  if (w === 'goblin_blade') { // your blade points down on the picture: turn it away from the hand
+  if (w === 'ak47') { // your AK: the pistol grip sits in the hand
+    const s = img.ak47, k = 0.95; ctx.drawImage(s, -28.5 * k, -15 * k, s.width / s.u * k, s.height / s.u * k);
+  } else if (w === 'goblin_blade') { // your blade points down on the picture: turn it away from the hand
     const s = img[w], h = s.height / s.u * 1.15, wd = s.width / s.u * 1.15;
     ctx.save(); ctx.rotate(-Math.PI / 2); ctx.drawImage(s, -wd * 0.25, -9, wd, h); ctx.restore();
   } else if (w.startsWith('axe') || w.startsWith('staff') || w === 'pickaxe') { // your art stands upright: turn it
@@ -156,6 +158,13 @@ function drawWeapon(ctx, w) {
 }
 export const drawHeld = drawWeapon;
 function fit(ctx, name, x, y, w, h) { ctx.drawImage(img[name], x, y, w, h); }
+// anything flying: 0 arrow, 1 frost orb, 2 leaf, 3 bullet
+export function drawShot(ctx, x, y, angle, kind) {
+  if (kind === 2) return leaf(ctx, x, y);
+  if (kind !== 3) return (kind ? drawOrb : drawArrow)(ctx, x, y, angle);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(angle);
+  ctx.fillStyle = 'rgba(255,224,58,0.45)'; ctx.fillRect(-26, -1.5, 22, 3); ctx.fillStyle = '#ffe03a'; ctx.fillRect(-4, -2.5, 9, 5); ctx.restore();
+}
 export function drawArrow(ctx, x, y, angle) {
   const s = img.arrow; ctx.save(); ctx.translate(x, y); ctx.rotate(angle - Math.PI / 2); // art points down
   ctx.drawImage(s, -s.width / s.u, -s.height / s.u * 2 + 8, s.width / s.u * 2, s.height / s.u * 2); ctx.restore();
@@ -209,6 +218,10 @@ export function drawFighter(ctx, s, l, idx, me) {
   }
   ctx.translate(0, hipY);
   if (s.lean) ctx.rotate(s.lean); // upper body bends around the hips
+  if (!moving && s.g && !s.dead && !s.down && !s.upper && s.lean === undefined) { // standing still: slow breathing
+    const breath = (1 - Math.cos(performance.now() / 1800 * Math.PI * 2 / 1.6 + idx * 2.1)) / 2;
+    ctx.translate(0, -1.7 * breath); ctx.scale(1 + 0.02 * breath, 1);
+  }
   // torso, hips
   if (!centaur) sprite(ctx, FITTED[greaves] ? fittedHips(greaves) : img.hips, 0, -9);
   const t = bodySprite('torso', 'torso');
@@ -363,6 +376,7 @@ export function drawScene(ctx, phase, cam = 0) {
     const im = img[s.sprite], w = im.width / im.u * s.scale, h = im.height / im.u * s.scale, x = s.bx - cam;
     if (x + w / 2 < 0 || x - w / 2 > WORLD.w) continue;
     ctx.drawImage(im, x - w / 2, WORLD.ground + 2 - baseRow(im) * s.scale, w, h);
+    if (s.panel) continue; // that one has its own sign
     ctx.fillStyle = '#272736'; ctx.fillRect(s.x - cam - 66, 252, 132, 26);
     ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 17px monospace'; ctx.textAlign = 'center'; ctx.fillText(s.name, s.x - cam, 271);
   }
@@ -376,15 +390,24 @@ export function spriteUrl(name) {
 }
 // a little picture of anything you can wear or hold, for the equipment squares
 const icons = new Map();
-export function itemIcon(type) {
-  if (!icons.has(type)) {
+const GEAR_SPOTS = { chest: [18, 2, 28, 30], bracersL: [0, 2, 17, 26], bracersR: [47, 2, 17, 26], greaves: [14, 30, 36, 22], boots: [14, 50, 36, 13] };
+export function itemIcon(type, side = 'L') {
+  const key = type + side;
+  if (!icons.has(key)) {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'); x.imageSmoothingEnabled = false;
-    const name = ARMOR[type]?.icon || (type === 'bow' ? 'bow0' : type === 'god_head' ? 'god_head' : /axe|staff|goblin/.test(type) ? type : null);
-    if (name) { const s = img[name], k = Math.min(56 / s.width, 56 / s.height), w = s.width * k, h = s.height * k; x.drawImage(s, 32 - w / 2, 32 - h / 2, w, h); }
-    else if (weapons[type]) { const s = weapons[type], [w, h] = WSIZE[type], k = Math.min(1.5, 70 / w); x.translate(32, 32); x.rotate(type === 'shield' || type === 'devil_heart' ? 0 : -Math.PI / 4); x.drawImage(s, -w * k / 2, -h * k / 2, w * k, h * k); }
-    icons.set(type, c.toDataURL());
+    const put = (name, bx, by, bw, bh) => { const s = img[name]; if (!s) return; const k = Math.min(bw / s.width, bh / s.height), w = s.width * k, h = s.height * k; x.drawImage(s, bx + (bw - w) / 2, by + (bh - h) / 2, w, h); };
+    const a = ARMOR[type];
+    const pair = (name, bx, by, bw, bh) => { put(name, bx, by, bw / 2, bh); put(name.replace(/L$/, 'R'), bx + bw / 2, by, bw / 2, bh); }; // left and right
+    if (SETS[type]) for (const [slot, piece] of SETS[type].pieces) { const icon = ARMOR[piece].icon, box = GEAR_SPOTS[slot]; if (slot === 'greaves' || slot === 'boots') pair(icon, ...box); else put(slot === 'bracersR' ? icon.replace(/L$/, 'R') : icon, ...box); }
+    else if (a?.slot === 'greaves' || a?.slot === 'boots') pair(a.icon, 4, 4, 56, 56);
+    else {
+      const name = a ? (a.sided ? a.icon.replace(/L$/, side) : a.icon) : type === 'bow' ? 'bow0' : type === 'god_head' || type === 'godHead' ? 'god_head' : /axe|staff|goblin|ak47|^ore_|^pot_|^arrow$/.test(type) ? type : null;
+      if (name) put(name, 4, 4, 56, 56);
+      else { const n = type === 'heart' ? 'devil_heart' : type; if (weapons[n]) { const s = weapons[n], [w, h] = WSIZE[n], k = Math.min(1.5, 70 / w); x.translate(32, 32); x.rotate(n === 'shield' || n === 'devil_heart' ? 0 : -Math.PI / 4); x.drawImage(s, -w * k / 2, -h * k / 2, w * k, h * k); } }
+    }
+    icons.set(key, c.toDataURL());
   }
-  return icons.get(type);
+  return icons.get(key);
 }
 
 // A severed limb lying around, still holding its weapon.

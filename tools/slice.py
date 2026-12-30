@@ -222,4 +222,9 @@ place.save(f'{out}/godplace.png')
 # ---- the health bar and the four limb pictures ----
 cut_parts('health', dict(hp_empty=(8, 32, 88, 57), hp_full=(8, 65, 88, 90), hp_leg=(18, 99, 29, 119), hp_arm=(34, 100, 46, 119), hp_torso=(53, 101, 73, 119), hp_head=(79, 98, 96, 118)))
 
+# ---- the upgrade shop and the AK-47 (your art, drawn 8x), and the job props (tools/props.py) ----
+save(clear_white(load('upgrade_store')), 'upgrade_store')
+save(clear_white(load('ak47')), 'ak47')
+import glob
+for p in glob.glob(f'{src}/prop_*.png'): Image.open(p).convert('RGBA').save(f'{out}/{os.path.basename(p)[5:]}')
 packer.pack(out)

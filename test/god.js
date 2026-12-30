@@ -18,7 +18,7 @@ go(0, OLD_GOD.x); say(p, 'accept'); assert.equal(m.god.owner, 0);
 go(1, OLD_GOD.x); say(r, 'accept'); assert.equal(m.god.owner, 0, 'only one player');
 go(0, MOUNTAIN_PATH.x); say(p, 'go'); assert.ok(m.bosses[0] instanceof MountainFight);
 let fight = m.bosses[0];
-const clock = m.timer; run(60); assert.equal(m.timer, clock, 'the town clock waits');
+const clock = m.timer; run(60); assert.ok(Math.abs(clock - m.timer - 0.25) < 0.01, 'the town clock runs at a quarter speed');
 assert.ok(sent.some(([i, x]) => i === 0 && x.t === 'boss' && x.kind === 'mountain' && x.mt));
 const golem = fight.golems[0];
 fight.hitGolem(golem, 50); assert.equal(golem.hp, GOLEMS.hp, 'linked golems cannot be hurt');

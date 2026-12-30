@@ -1,10 +1,11 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, armStrength, lifting, liftSpeed, dragged, KNIGHT, SHRINE, cursed } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, armStrength, lifting, liftSpeed, dragged, KNIGHT, SHRINE, cursed, SETS, setOffer, UPGRADE, upBoost, maxDur, upgradePrice, lvName, JOBS, GOD_CODE, partMax, maxHealth } from '/shared/data.js';
+import * as J from './jobs.js';
 import * as M from './mountain.js';
 import * as K from './knight.js';
 import * as Q from './quest.js';
-import { load, drawScene, drawFighter, drawArrow, drawDebris, drawOrb, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, leaf, ritualScene, itemIcon, spriteUrl } from './render.js';
+import { load, drawScene, drawFighter, drawDebris, drawShot, drawInterior, drawExercise, drawOre, drawCave, CAVE_H, drawButton, art, horse, rot, roots, ritualScene, itemIcon, spriteUrl } from './render.js';
 import { url } from './sprites.js';
-import { play, unlock } from './audio.js';
+import { play, unlock, setMood, fanfare, toggleMusic, isMuted } from './audio.js';
 import { RITUAL } from './creatures.js';
 
 const $ = id => document.getElementById(id);
@@ -32,8 +33,10 @@ function connect(join) {
       $('menu').innerHTML = `<h2>Room ${code}</h2><p>Send this code (or this page's link) to your rival.</p><p>Waiting for player 2…</p>`;
       history.replaceState(null, '', '?room=' + code); }
     else if (m.t === 'error') { $('msg').textContent = m.msg; code = ''; ws.onclose = null; ws.close(); }
-    else if (m.t === 'state') { if (state?.phase !== m.phase) { snaps = []; shop = null; door = null; training = null; ritual = null; bag = false; boss = null; dialog = null; if (m.phase !== 'city') searched.clear(); drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); } state = m; if (m.phase === 'city') townStart = performance.now() - m.age * 1000; ui(); }
+    else if (m.t === 'state') { announce(m); if (state?.phase !== m.phase) { snaps = []; shop = null; door = null; training = null; ritual = null; bag = false; boss = null; dialog = null; if (m.phase !== 'city') searched.clear(); drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); } const job = m.players[you]?.job; if (job && job.n !== state?.players[you]?.job?.n) { jobStart = performance.now(); shop = null; bag = false; }
+      state = m; setMood(m.phase === 'city' || m.phase === 'lobby' ? 'town' : 'battle'); if (m.phase === 'city') townStart = performance.now() - m.age * 1000; ui(); }
     else if (m.t === 'cave') cave = m.levels;
+    else if (m.t === 'paid') { toast = { text: `${JOBS[m.id].name}: done! +${JOBS[m.id].pay} gold`, at: performance.now() }; play('coin'); }
     else if (m.t === 'spin') { spin = { result: m.result, at: performance.now() }; play('cast'); setTimeout(() => play(m.result === 'nothing' ? 'wood' : 'metal'), K.SPIN.roll); }
     else if (m.t === 'boss') {
       const first = !boss;
@@ -46,7 +49,7 @@ function connect(join) {
     else if (m.t === 'bossend') {
       boss = null; door = null; shop = null; leaving = performance.now(); for (const k in keys) keys[k] = false;
       dialog = null;
-      const text = m.kind === 'knight' ? (m.won ? "The knight's lance is yours! Press I to see it." : 'The knight threw you down. Challenge him again any time.')
+      const text = m.horn ? 'The arena horn! Your boss fight is broken off. Nothing is lost.' : m.kind === 'knight' ? (m.won ? "The knight's lance is yours! Press I to see it." : 'The knight threw you down. Challenge him again any time.')
         : m.kind === 'troll' ? (m.won ? 'You have the troll head! Take it to the goblins.' : 'The troll threw you out. The door stays open: try again.')
         : m.won ? "You have the god's head! Press T in the arena. Once." : m.left ? 'You walked away with nothing.' : m.god ? 'The god threw you down. He waits in the mountains: take the path.' : 'You were beaten. The path stays open: try again.';
       toast = { text, at: performance.now() };
@@ -74,12 +77,18 @@ function sendInput(beat) {
   lastInput = text; inputAt = performance.now(); send(msg);
 }
 let boss = null, dialog = null, unlockAt = -1e9, quake = -1e9; const tapped = { KeyA: -1e9, KeyD: -1e9 };
-const free = () => !door || !!boss; // your keys move your fighter
+const free = () => !!boss || (!door && !working());
+const working = () => state?.phase === 'city' && !boss ? state.players[you]?.job : null;
+let jobStart = 0;
+const nearJob = () => { const me = townAt(); return !!me && !working() ? Object.keys(JOBS).find(id => Math.abs(me.x - JOBS[id].x) < 85) || null : null; }; // your keys move your fighter
 const battling = () => !!boss || state?.phase === 'arena';
 const mine = () => boss ? boss.snaps.at(-1).f[0] : snaps.at(-1)?.f[you];
 const dash = dir => send({ t: 'dash', dir: dir || (keys.a ? -1 : keys.d ? 1 : mine()?.f || 1) });
+let typed = '';
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT') return;
+  if (/^Key[A-Z]$/.test(e.code) && !e.repeat) { typed = (typed + e.code[3].toLowerCase()).slice(-GOD_CODE.length); if (typed === GOD_CODE) { typed = ''; return openGod(); } }
+  if (e.code === 'Escape' && !$('god').hidden) { $('god').hidden = true; return; }
   if (e.code === 'Space' && (state?.phase === 'city' || state?.phase === 'arena')) e.preventDefault(); // Space jumps, it must not press buttons
   if (dialog) { if (!e.repeat) { if (e.code === 'KeyE' || e.code === 'Space') nextLine(); else if (e.code === 'Escape') dialog = null; } return; }
   if (dealing()) { if (e.code === 'KeyE' || e.code === 'KeyQ') send({ t: 'devil', yes: e.code === 'KeyE' }); return; }
@@ -105,7 +114,12 @@ addEventListener('keydown', e => {
   if (e.code === 'Escape' && bag) { bag = false; return ui(); }
   if (e.code === 'Space' && training) { e.preventDefault(); doRep(); }
   else if (e.code === 'Space' && !boss && inCave()) { e.preventDefault(); mineSwing(false); }
+  if (e.code === 'KeyY' && state?.phase === 'city') send({ t: 'ready' });
+  if (e.code === 'KeyM') { toggleMusic(); abilities(); }
+  if (e.code === 'Digit6' && battling()) send({ t: 'hotbar', n: 6 });
   if (e.code === 'KeyE') interact();
+  if (e.code === 'Escape' && shop?.panel) { shop = null; ui(); }
+  if (e.code === 'Escape' && working()) send({ t: 'job', id: null });
   if (e.code === 'Escape' && door && !boss) { if (training) stopTraining(); else if (shop) { shop = null; ui(); } else leave(); }
 });
 // E, or a click on the E button
@@ -125,9 +139,12 @@ function interact() {
     return;
   }
   if (bag) { bag = false; ui(); }
+  else if (working()) send({ t: 'job', id: null });
+  else if (shop?.panel) { shop = null; ui(); }
   else if (training) stopTraining();
-  else if (!door && nearShop()) enter(nearShop());
-  else if (!door) { if (nearGoblins()) talk(); else if (nearKnight()) { send({ t: 'knight' }); leaving = performance.now(); } else if (nearShrine()) { if (!spin || performance.now() - spin.at > 2600) { if (state.players[you].money >= SHRINE.price) send({ t: 'spin' }); else toast = { text: `A spin costs ${SHRINE.price} gold.`, at: performance.now() }; } } else if (nearOld()) talkOld(); else if (nearPath()) { send({ t: 'godquest', a: 'go' }); leaving = performance.now(); } else if (searchSpot()) return; else if (nearArch() !== null) { send({ t: 'street', to: nearArch() }); leaving = performance.now(); } else if (nearHorse() !== null) catchIt('horse'); }
+  else if (!door && nearShop()) { const s = nearShop(); if (s.panel) { shop = s; ui(); } else enter(s); }
+  else if (!door) { if (nearJob()) { if (state.players[you].body.armL || state.players[you].body.armR) send({ t: 'job', id: nearJob() }); else toast = { text: 'You need an arm to work.', at: performance.now() }; }
+    else if (nearGoblins()) talk(); else if (nearKnight()) { send({ t: 'knight' }); leaving = performance.now(); } else if (nearShrine()) { if (!spin || performance.now() - spin.at > 2600) { if (state.players[you].money >= SHRINE.price) send({ t: 'spin' }); else toast = { text: `A spin costs ${SHRINE.price} gold.`, at: performance.now() }; } } else if (nearOld()) talkOld(); else if (nearPath()) { send({ t: 'godquest', a: 'go' }); leaving = performance.now(); } else if (searchSpot()) return; else if (nearArch() !== null) { send({ t: 'street', to: nearArch() }); leaving = performance.now(); } else if (nearHorse() !== null) catchIt('horse'); }
   else if (door.shop.id === 'cave') { if (useQuest()) return; if (nearRot()) catchIt('rot'); else if (caveLevel === 0 && !climb && room.x < 150) leave(); }
   else if (shop) { shop = null; ui(); }
   else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
@@ -385,21 +402,30 @@ const nearShop = () => { const me = snaps.at(-1)?.f[you]; return state?.phase ==
 const coin = n => `<span class="price"><img src="${url('ui_coin')}" alt="gold">${n}</span>`;
 let page = 0, tab = 0, hand = 'R', shopKey = '';
 function ware(id) {
-  if (id === 'bow') return { id, name: 'Bow', price: BOW.price, icon: 'bow0', info: `two hands (F) · ${itemWeight('bow')} kg<br>${BOW.arrows} arrows` };
-  if (id === 'arrows') return { id, name: ARROWS.name, price: ARROWS.price, icon: 'arrow', info: 'ammo for the bow', nosell: true };
-  if (POTIONS[id]) return { id, ...POTIONS[id], nosell: true };
-  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, info: `blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id)} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}${a.ore ? '<br>needs blue ore' : ''}` }; }
+  if (id === 'bow') return { id, name: 'Bow', price: BOW.price, pic: itemIcon('bow'), info: `two hands (F) · ${itemWeight('bow')} kg<br>${BOW.arrows} arrows` };
+  if (id === 'arrows') return { id, name: ARROWS.name, price: ARROWS.price, pic: itemIcon('arrow'), info: 'ammo for the bow', nosell: true };
+  if (SETS[id]) {
+    const o = setOffer(state.players[you], id), kg = o.pieces.reduce((n, [, a]) => n + itemWeight(a), 0), pct = slot => Math.round(ARMOR[SETS[id].pieces.find(p => p[0] === slot)[1]].absorb * 100);
+    return { id, name: o.name, price: o.price, ore: o.ore, set: true, pic: itemIcon(id), info: `all pieces, L + R<br>blocks ${pct('chest')}% · ${Math.round(kg)} kg` };
+  }
+  if (POTIONS[id]) return { id, ...POTIONS[id], pic: url(POTIONS[id].icon), nosell: true };
+  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, pic: itemIcon(id), info: `blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id)} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}` }; }
   const w = WEAPONS[id];
-  return { id, name: w.name, price: w.price, icon: /axe|staff|goblin/.test(id) ? id : null,
+  return { id, name: w.name, price: w.price, pic: itemIcon(id),
     info: w.magic ? `magic ${w.magic}<br>12 charges · str ${w.strength}` : `dmg ${w.damage} · ${Math.round(itemWeight(id))} kg<br>needs str ${w.strength} · dur ${w.durability}` };
 }
 function owned(it, l) {
   if (it.id === 'bow') return l.bow;
+  if (it.set) return SETS[it.id].pieces.some(([k, a]) => l.armor[k]?.type === a);
   if (it.armor) return l.armor[ARMOR_KEY(it.id, hand)]?.type === it.id;
   return l.weapons['arm' + hand]?.type === it.id;
 }
 function whyNot(it, l) {
-  if (it.id === 'bow' && l.bow) return 'you have it';
+  if (it.id === 'bow' && (l.bow || l.pocket?.kind === 'bow')) return 'you have it';
+  if (it.set) {
+    const o = setOffer(l, it.id), spare = o.pieces.filter(([k]) => l.armor[k]?.dur > 0 || (k.startsWith('bracers') && (!l.body['arm' + k.slice(-1)] || l.body['arm' + k.slice(-1)] === 'rot'))).length;
+    if (l.backpack.length + spare > BACKPACK) return 'backpack full';
+  }
   if (WEAPONS[it.id] && !l.body['arm' + hand]) return `no ${hand === 'L' ? 'left' : 'right'} arm`;
   if (WEAPONS[it.id] && l.body['arm' + hand] === 'rot') return "a root arm can't hold it";
   if (it.armor && isCentaur(l) && ['greaves', 'boots'].includes(it.slot)) return "centaurs can't wear it";
@@ -411,11 +437,25 @@ function itemShop(s, l) {
   const tabs = Object.keys(STOCK[s.id]), all = STOCK[s.id][tabs[tab]].map(ware), pages = Math.ceil(all.length / 3);
   return `<div class="nav">${shopTabs(s.id)}${coin(l.money)}</div>
     <div class="magma">` + all.slice(page * 3, page * 3 + 3).map((it, n) => `<div class="slot s${n}">` +
-      (it.icon ? `<img class="icon" src="${url(it.icon)}" alt="">` : `<b>${it.name}</b>`) + `</div>
-      <div class="card s${n}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
+      `<img class="icon" src="${it.pic}" alt="${it.name}">` + `</div>
+      <div class="card s${n}${it.set ? ' set' : ''}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
       <button class="img" data-id="${it.id}" data-side="arm${hand}" ${whyNot(it, l) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>${whyNot(it, l) ? `<small class="why">${whyNot(it, l)}</small>` : ''}
       ${!it.nosell && owned(it, l) ? `<button class="img" data-sell="${it.id}" data-side="arm${hand}"><img src="${url('ui_sell')}" alt="Sell"></button>` : ''}</div>`).join('') +
     `</div><div class="nav"><button data-page="${(page + pages - 1) % pages}">&lt;</button><button data-hand>Hand: ${hand === 'L' ? 'Left' : 'Right'}</button><small>${page + 1}/${pages}</small><button data-close>Close (E)</button><button data-page="${(page + 1) % pages}">&gt;</button></div>`;
+}
+function upgradeHtml(l) {
+  const mine = [['armL', l.weapons.armL, 'left hand'], ['armR', l.weapons.armR, 'right hand'], ...l.backpack.map((w, i) => [`bag:${i}`, w.kind === 'weapon' ? w : null, 'backpack'])]
+    .filter(([, w]) => w && w.dur > 0 && w.type !== 'ak47').map(([where, w, place]) => ({ where, type: w.type, lv: w.lv || 0, place }));
+  if (l.bow) mine.push({ where: 'bow', type: 'bow', lv: l.bowLv || 0, place: 'bow' });
+  const row = w => {
+    const def = WEAPONS[w.type], name = w.type === 'bow' ? 'Bow' : def.name, max = w.lv >= UPGRADE.max, price = upgradePrice(w.type, w.lv);
+    const dmg = lv => Math.round((w.type === 'bow' ? BOW.maxDamage : def.magic || def.damage) * upBoost(lv));
+    const what = `${def?.magic ? 'magic' : 'dmg'} ${dmg(w.lv)}${max ? '' : ` → <b class="up">${dmg(w.lv + 1)}</b>`}` + (w.type === 'bow' ? '' : ` · dur ${maxDur(w.type, w.lv)}${max ? '' : ` → <b class="up">${maxDur(w.type, w.lv + 1)}</b>`}`);
+    return `<div class="row"><span><img class="mini" src="${itemIcon(w.type)}" alt=""><b>${lvName(name, w.lv)}</b> <small>(${w.place}) level ${w.lv}/${UPGRADE.max}<br>${what}</small></span><span>` +
+      (max ? '<b class="up">MAX</b>' : `${coin(price)}<button class="go" data-upgrade="${w.where}" ${l.money < price ? 'disabled' : ''}>Upgrade</button>`) + '</span></div>';
+  };
+  return `<h2>Stronger weapon? ${coin(l.money)}</h2>` + (mine.map(row).join('') || '<p>Bring a weapon: buy one at the Blacksmith.</p>') +
+    '<p><small>An upgrade also repairs the weapon.</small></p><button data-close>Close (E)</button>';
 }
 function trainHtml(l) {
   return `<h2>Training (free)</h2>` + Object.entries(TRAIN).map(([k, x]) => {
@@ -451,15 +491,10 @@ function witchHtml(l) {
     '<button data-close>Close (E)</button>';
 }
 const itemName = type => (ARMOR[type] || WEAPONS[type]).name;
-const itemPic = type => { const icon = ARMOR[type]?.icon || (/axe|staff/.test(type) ? type : null); return icon ? `<img class="mini" src="${url(icon)}" alt="">` : ''; };
-// Equipment: you on the left, eight squares on the right. Click a square to take it off, a backpack item to put it on.
-const SQUARES = [ // [label, what is in it: [type, durability, slot to take off]]
-  ['Head', l => [['helmet']]], ['Torso', l => [['chest']]], ['Left shoulder', l => [['bracersL']]], ['Right shoulder', l => [['bracersR']]],
-  ['Legs', l => [['greaves'], ['boots']]], ['Left weapon', l => [['armL']]], ['Right weapon', l => [['armR']]],
-];
-function square(label, items) {
-  return `<div class="sq${items.length ? ' full' : ''}"><small>${label}</small><div>` + items.map(it =>
-    `<button title="${it.name}${it.off ? ' - take off' : ''}" ${it.off ? `data-off="${it.off}"` : 'disabled'}><img src="${itemIcon(it.type)}" alt="${it.name}">${it.note ? `<i>${it.note}</i>` : ''}</button>`).join('') +
+// Equipment: you on the left, nine squares on the right, mirrored like a body. Click to take off; drag anything anywhere.
+const thing = (src, pic, title, note, lv, off) => `<button draggable="true" data-drag="${src}" ${off ? `data-off="${off}"` : ''} title="${title}"><img draggable="false" src="${pic}" alt="${title}">${note !== undefined && note !== '' ? `<i>${note}</i>` : ''}${lv ? `<em>+${lv}</em>` : ''}</button>`;
+function square(label, drop, items, cls = '') {
+  return `<div class="sq${items.length ? ' full' : ''} ${cls}" data-drop="${drop}"><small>${label}</small><div>` + items.map(it => it.html).join('') +
     `</div><span>${items.map(it => it.name).join('<br>') || 'empty'}</span></div>`;
 }
 // tells you when your muscles are not up to what is in that hand
@@ -467,21 +502,41 @@ function liftNote(l, side, type) {
   const state = lifting(armStrength(l, side), type);
   return state === 'ok' ? '' : ` <b class="${state}">${state === 'cant' ? 'TOO HEAVY' : 'struggling'} (${Math.round(armStrength(l, side))}/${WEAPONS[type].strength} str)</b>`;
 }
+const relicName = { heart: 'Devil heart', godHead: "God's head (T)" };
+// what is in the free square, or in a backpack place
+function describe(it) {
+  if (it.kind === 'potion') return { pic: itemIcon(POTIONS[it.type].icon), name: POTIONS[it.type].name };
+  if (it.kind === 'ore') return { pic: itemIcon('ore_' + it.type), name: ORES[it.type].name };
+  if (it.kind === 'bow') return { pic: itemIcon('bow'), name: lvName('Bow', it.lv) };
+  if (it.kind === 'relic') return { pic: itemIcon(it.type), name: relicName[it.type] };
+  return { pic: itemIcon(it.type), name: lvName(itemName(it.type), it.lv) + ' ' + Math.ceil(it.dur) };
+}
 function bagHtml(l) {
   const full = l.backpack.length >= BACKPACK;
-  const worn = slot => { const it = slot.startsWith('arm') ? l.weapons[slot] : l.armor[slot];
-    return it && it.dur > 0 ? [{ type: it.type, name: itemName(it.type) + (slot.startsWith('arm') ? liftNote(l, slot, it.type) : ''), note: Math.ceil(it.dur), off: full ? '' : slot }] : []; };
-  const second = [...(l.heart ? [{ type: 'devil_heart', name: 'Devil heart' }] : []), ...(l.bow ? [{ type: 'bow', name: 'Bow (F)', note: l.arrows }] : []), ...(l.godHead ? [{ type: 'god_head', name: "God's head (T)" }] : [])];
+  const worn = slot => {
+    const hand = slot.startsWith('arm'), it = hand ? l.weapons[slot] : l.armor[slot];
+    if (!it || it.dur <= 0) return [];
+    const name = lvName(itemName(it.type), it.lv) + (hand ? liftNote(l, slot, it.type) : '');
+    return [{ name, html: thing('slot:' + slot, itemIcon(it.type, slot.slice(-1) === 'R' ? 'R' : 'L'), itemName(it.type) + ' - click to take off, or drag', Math.ceil(it.dur), it.lv, full ? '' : slot) }];
+  };
+  const second = [...(l.heart ? [['heart', 'devil_heart', 'Devil heart']] : []), ...(l.bow ? [['bow', 'bow', lvName('Bow (F)', l.bowLv), l.arrows, l.bowLv]] : []), ...(l.godHead ? [['godHead', 'god_head', "God's head (T)"]] : [])]
+    .map(([src, pic, name, note, lv]) => ({ name, html: thing(src, itemIcon(pic), name + ' - drag to the free square', note, lv) }));
+  const pocket = l.pocket ? [{ name: describe(l.pocket).name, html: thing('pocket', describe(l.pocket).pic, 'Click to put it back, or drag', '', l.pocket.lv) }] : [];
   const fits = (type, side) => ARMOR[type] ? !(isCentaur(l) && ['greaves', 'boots'].includes(ARMOR[type].slot)) : l.body['arm' + side] && l.body['arm' + side] !== 'rot';
   const use = (it, i, side, label) => `<button class="go" data-use="${i}" data-side="${side}" ${fits(it.type, side) ? '' : 'disabled'}>${label}</button>`;
   const hands = it => !ARMOR[it.type] || ARMOR[it.type].sided;
-  return `<h2>Equipment · ${weightOf(l)} kg</h2><div class="gear"><canvas id="doll" width="180" height="300"></canvas><div class="squares">` +
-    SQUARES.map(([label, slots]) => square(label, slots(l).flatMap(([slot]) => worn(slot)))).join('') + square('Second gear', second) +
+  const chips = [...['heal', 'rage', 'speed'].filter(k => l.potions[k]).map(k => [`potion:${k}`, POTIONS[k].icon, l.potions[k], POTIONS[k].name]),
+    ...Object.keys(ORES).filter(k => l.ores[k]).map(k => [`ore:${k}`, 'ore_' + k, l.ores[k], ORES[k].name])];
+  return `<h2>Equipment · ${weightOf(l)} kg · ${maxHealth(l)} health</h2><div class="gear"><canvas id="doll" width="180" height="300"></canvas><div class="squares">` +
+    square('Left shoulder', 'bracersL', worn('bracersL')) + square('Head', 'helmet', worn('helmet')) + square('Right shoulder', 'bracersR', worn('bracersR')) +
+    square('Left weapon', 'armL', worn('armL')) + square('Torso', 'chest', worn('chest')) + square('Right weapon', 'armR', worn('armR')) +
+    square('Second gear', 'second', second) + square('Legs', 'legs', [...worn('greaves'), ...worn('boots')]) + square('Any item (6)', 'pocket', pocket, 'any') +
     `</div></div><button data-swaphands>Swap hands</button>` +
-    `<h3>Backpack ${l.backpack.length}/${BACKPACK}</h3><div class="pack">` + (l.backpack.map((it, i) =>
-      `<div class="sq full"><div><img src="${itemIcon(it.type)}" alt=""></div><span>${itemName(it.type)} ${Math.ceil(it.dur)}</span>` +
+    (chips.length ? `<div class="chips">${chips.map(([src, pic, n, title]) => thing(src, itemIcon(pic), title + ' - drag to the free square', n)).join('')}</div>` : '') +
+    `<h3>Backpack ${l.backpack.length}/${BACKPACK}</h3><div class="pack" data-drop="bag">` + (l.backpack.map((it, i) =>
+      `<div class="sq full">${thing('bag:' + i, itemIcon(it.type), 'Drag onto a square', '', it.lv)}<span>${lvName(itemName(it.type), it.lv)} ${Math.ceil(it.dur)}</span>` +
       (hands(it) ? use(it, i, 'L', 'L') + use(it, i, 'R', 'R') : use(it, i, 'R', 'Wear')) + '</div>').join('') || '<small>empty: things you replace end up here</small>') +
-    `</div>${l.cursed ? `<p class="why">Devil's price: -${Math.round(100 - 100 * cursed(l))}% of every stat</p>` : ''}<p><small>Potions: ${l.potions.heal} healing, ${l.potions.rage} strength, ${l.potions.speed} speed</small></p><button data-close>Close (I)</button>`;
+    `</div>${l.cursed ? `<p class="why">Devil's price: -${Math.round(100 - 100 * cursed(l))}% of every stat</p>` : ''}<p><small>Drag to move things. Any item: press 6 in a fight.</small> <button data-close>Close (I)</button></p>`;
 }
 // yourself, wearing what is in the squares
 function drawDoll(l) {
@@ -496,9 +551,10 @@ function drawShop() {
   const el = $('shop'), me = state?.players[you];
   if (state?.phase !== 'city') { shop = null; door = null; bag = false; }
   el.hidden = !shop && !bag; if (el.hidden) { shopKey = ''; return; }
-  const key = JSON.stringify([bag, shop?.id, me.backpack, me.caught, me.potions, me.money, me.weapons, me.armor, me.bow, me.arrows, me.godHead, me.heart, me.cursed, me.train, me.reps, me.body, me.ores, page, tab, hand]);
+  const key = JSON.stringify([bag, shop?.id, me.pocket, me.bowLv, me.godHp, me.godStr, me.backpack, me.caught, me.potions, me.money, me.weapons, me.armor, me.bow, me.arrows, me.godHead, me.heart, me.cursed, me.train, me.reps, me.body, me.ores, page, tab, hand]);
   if (key === shopKey) return; shopKey = key;
   if (bag) { el.className = 'panel bag'; el.innerHTML = bagHtml(me); drawDoll(me); return; }
+  if (shop.id === 'upgrade') { el.className = 'panel'; el.innerHTML = upgradeHtml(me); return; }
   if (shop.id === 'alch' && tab === HEAL_TAB) { el.className = 'panel'; el.innerHTML = healHtml(me); return; }
   const stock = !!STOCK[shop.id];
   el.className = 'panel' + (stock ? ' smith' : '');
@@ -509,6 +565,8 @@ $('shop').onclick = e => {
   if ('close' in b.dataset) { shop = null; bag = false; return ui(); }
   if (b.dataset.mend) { send({ t: 'mend', part: b.dataset.mend }); return; }
   if (b.dataset.merge) return startRitual(b.dataset.merge, b.dataset.side || 'armL');
+  if (b.dataset.drag === 'pocket') { send({ t: 'drag', from: 'pocket', to: 'bag' }); return; }
+  if (b.dataset.upgrade) { send({ t: 'upgrade', where: b.dataset.upgrade }); play('metal'); return; }
   if (b.dataset.off) { send({ t: 'unequip', slot: b.dataset.off }); return; }
   if (b.dataset.use) { send({ t: 'equip', index: +b.dataset.use, side: b.dataset.side }); return; }
   if ('swaphands' in b.dataset) { send({ t: 'handswap' }); return; }
@@ -521,6 +579,18 @@ $('shop').onclick = e => {
   else send({ t: 'buy', shop: shop.id, item: b.dataset.id, side: b.dataset.side });
   b.blur(); ui();
 };
+
+// drag and drop on the equipment screen
+$('shop').addEventListener('dragstart', e => { const b = e.target.closest?.('[data-drag]'); if (b) { e.dataTransfer.setData('text/plain', b.dataset.drag); e.dataTransfer.effectAllowed = 'move'; } });
+const dropAt = e => e.target.closest?.('[data-drop]');
+$('shop').addEventListener('dragover', e => { const d = dropAt(e); if (d && d.dataset.drop !== 'second') { e.preventDefault(); d.classList.add('over'); } });
+$('shop').addEventListener('dragleave', e => dropAt(e)?.classList.remove('over'));
+$('shop').addEventListener('drop', e => {
+  const d = dropAt(e), from = e.dataTransfer.getData('text/plain');
+  e.preventDefault(); if (!d || !from) return;
+  d.classList.remove('over');
+  if (!(from.startsWith('bag:') && d.dataset.drop === 'bag')) { send({ t: 'drag', from, to: d.dataset.drop }); play('wood'); }
+});
 
 function startRitual(kind, side) {
   const l = state.players[you], after = structuredClone(l);
@@ -558,22 +628,106 @@ function hud() {
     const inBoss = boss && i === you, l = inBoss ? boss.l : state.players[i], s = inBoss ? boss.snaps.at(-1).f[0] : snap?.[i];
     const limbs = ['head', 'armL', 'legL', 'torso', 'armR', 'legR'].map(p => {
       const d = l.body[p] && BODY[p.replace(/[LR]$/, '')][l.body[p]];
-      const max = d ? d.hp + (p === 'torso' ? l.vigor : 0) : 0, hp = s ? s.parts[p] : max;
+      const max = d ? partMax(l, p) : 0, hp = s ? s.parts[p] : max;
       const pct = max && hp > 0 ? Math.max(1, Math.round(100 * hp / max)) : 0;
       const tone = pct > 60 ? 'good' : pct > 25 ? 'hurt' : pct ? 'low' : 'lost';
       return `<div class="limb ${p} ${tone}" title="${PART_NAMES[p]}"><i class="ico ${p.replace(/[LR]$/, '')}${p.endsWith('R') ? ' flip' : ''}"></i><b>${pct}%</b><small>${PART_NAMES[p].replace('Left', 'L').replace('Right', 'R')}</small></div>`;
     }).join('');
     const hp = s ? Math.max(0, s.hp) : null, max = s ? s.max : 0, ratio = s ? hp / max : 1;
     const health = `<div class="health"><div class="hbar"><i class="empty"></i><i class="full" style="clip-path:inset(0 ${ratio >= 1 ? 0 : ratio <= 0 ? 100 : (100 - (11 + 55 * ratio) / .8).toFixed(1)}% 0 0)"></i><span>${s ? `${hp} / ${max}` : ''}</span></div><div class="limbs">${limbs}</div></div>`;
-    const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${WEAPONS[w.type].name} ${Math.ceil(w.dur)}${liftNote(l, side, w.type)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
+    const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${lvName(WEAPONS[w.type].name, w.lv)}${w.type === 'ak47' ? '' : ' ' + Math.ceil(w.dur)}${liftNote(l, side, w.type)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
     const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
-    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${rootArm(l) ? ' · R: roots' : ''}${Object.values(l.weapons).some(w => w?.type === 'goblin_blade') ? ' · G: skeletons' : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · T: god's head" : ''}${l.heart ? ' · devil heart' : ''}${l.cursed ? ` · cursed -${Math.round(100 - 100 * cursed(l))}%` : ''}
+    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · god's head" : ''}${l.heart ? ' · devil heart' : ''}${l.cursed ? ` · cursed -${Math.round(100 - 100 * cursed(l))}%` : ''}
       ${health}<div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div></div>`;
   };
-  const mid = state.paused ? 'Rival disconnected…' : boss ? 'BOSS FIGHT' : state.knight?.by === 1 - you ? `Rival fights the knight<br>${state.time}s (stopped)` : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? `Rival is in the mountains<br>${state.time}s (stopped)` : quest().stage === 'fight' ? `Rival fights the troll<br>${state.time}s (stopped)` : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
+  const slow = who => `${who}<br>${state.time}s (slow ×¼)`;
+  const mid = state.paused ? 'Rival disconnected…' : boss ? slow('BOSS FIGHT') : state.knight?.by === 1 - you ? slow('Rival fights the knight') : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? slow('Rival is in the mountains') : quest().stage === 'fight' ? slow('Rival fights the troll') : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
   $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
 }
-setInterval(hud, 200);
+setInterval(() => { hud(); readyButton(); abilities(); if (shop?.panel && nearShop()?.id !== shop.id) { shop = null; ui(); } }, 200);
+
+// ---- start the fight early ----
+$('ready').onclick = e => { e.currentTarget.blur(); send({ t: 'ready' }); };
+function readyButton() {
+  const el = $('ready');
+  el.hidden = !(state?.phase === 'city' && state.players.length === 2 && !boss && !bag && !shop && !door && !working());
+  if (el.hidden) return;
+  const mine = state.ready?.[you], theirs = state.ready?.[1 - you], waiting = state.away >= 0 || quest().stage === 'fight';
+  const text = waiting ? 'Fight early: wait for the boss fight to end' : mine ? (theirs ? 'Starting…' : 'Waiting for your rival (Y: cancel)') : theirs ? 'Rival wants to fight now! Agree (Y)' : 'Start the fight early (Y)';
+  if (el.textContent !== text) el.textContent = text;
+  el.className = mine ? 'on' : theirs ? 'asked' : '';
+}
+
+// ---- the huge announcement after a fight ----
+let bannerTimer;
+function announce(m) {
+  const done = m.phase === 'result' || m.phase === 'over', was = state?.phase === 'result' || state?.phase === 'over';
+  if (!done) { if (was) $('banner').hidden = true; return; }
+  if (was || !state) return;
+  const w = m.phase === 'over' ? m.champion : m.winner; if (w === null) return;
+  const won = w === you, el = $('banner'), score = `${m.players[0].score} : ${m.players[1]?.score ?? 0}`;
+  el.innerHTML = `<h1>${won ? 'VICTORY!' : 'DEFEAT'}</h1><p>${m.phase === 'over' ? (won ? 'You are the champion of the arena' : 'Your rival is the champion') : won ? 'You won the fight' : 'Your rival won the fight'} · ${score}</p>`;
+  el.className = won ? 'won' : 'lost'; el.hidden = false; fanfare(won);
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => el.hidden = true, 6000);
+}
+
+// ---- round ability buttons on the side of the screen ----
+const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="#f4e3c1" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const GLYPH = {
+  kick: svg('<path d="M9 3v8l8 5h4M9 11l-5 8"/><path d="M17 10l3-2M18 13h3"/>'),
+  dash: svg('<path d="M11 5l7 7-7 7M17 12H8M5 8H2M6 16H2"/>'),
+  swap: svg('<path d="M4 9h14l-4-4M20 15H6l4 4"/>'),
+  bag: svg('<path d="M6 9h12l1 11H5zM9 9V6a3 3 0 016 0v3"/>'),
+  use: svg('<path d="M9 12V4.5a1.5 1.5 0 013 0V11m0-2a1.5 1.5 0 013 0v3m0-2a1.5 1.5 0 013 0v5a6 6 0 01-6 6h-1a5 5 0 01-4-2l-3-4c-1-2 1-3 2-2l3 2"/>'),
+  music: svg('<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'),
+  mute: svg('<path d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"/>'),
+};
+const icon = src => `<img src="${src}" alt="">`;
+let abilityKey = '';
+function abilities() {
+  const el = $('abilities'), l = boss ? boss.l : state?.players[you], fighting = battling();
+  if (!l || !(fighting || state.phase === 'city') || !art('arrow')) { el.hidden = true; abilityKey = ''; return; }
+  el.hidden = false;
+  const list = []; // [key code, picture, key shown, name, count]
+  if (fighting) {
+    if (l.body.legL || l.body.legR) list.push(['kick', GLYPH.kick, 'RMB', 'Kick'], ['KeyQ', GLYPH.dash, 'Q', 'Dash']);
+    list.push(['KeyX', GLYPH.swap, 'X', 'Switch hand']);
+    if (l.bow) list.push(['KeyF', icon(itemIcon('bow')), 'F', 'Bow', l.arrows]);
+    if (Object.values(l.weapons).some(w => w?.type === 'goblin_blade' && w.dur > 0)) list.push(['KeyG', icon(itemIcon('goblin_blade')), 'G', 'Summon skeletons']);
+    if (rootArm(l)) list.push(['KeyR', icon(url('rot')), 'R', 'Roots']);
+    if (l.godHead) list.push(['KeyT', icon(url('god_head')), 'T', "God's head"]);
+    if (l.potions.heal) list.push(['KeyH', icon(url('pot_heal')), 'H', 'Heal', l.potions.heal]);
+    if (l.pocket && ['weapon', 'potion'].includes(l.pocket.kind)) list.push(['Digit6', icon(describe(l.pocket).pic), '6', 'Free square']);
+  } else {
+    list.push(['KeyE', GLYPH.use, 'E', 'Use / talk'], ['KeyI', GLYPH.bag, 'I', 'Equipment']);
+  }
+  list.push(['KeyM', isMuted() ? GLYPH.mute : GLYPH.music, 'M', 'Music on / off']);
+  const key = JSON.stringify(list.map(a => [a[0], a[2], a[4], a[1].length]));
+  if (key === abilityKey) return; abilityKey = key;
+  el.innerHTML = list.map(([code, pic, k, name, n]) => `<button data-code="${code}" title="${name} (${k})">${pic}<b>${k}</b>${n !== undefined ? `<i>${n}</i>` : ''}</button>`).join('');
+}
+$('abilities').addEventListener('pointerdown', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  e.preventDefault(); unlock();
+  if (b.dataset.code === 'kick') return send({ t: 'kick' });
+  dispatchEvent(new KeyboardEvent('keydown', { code: b.dataset.code })); dispatchEvent(new KeyboardEvent('keyup', { code: b.dataset.code }));
+});
+
+// ---- the secret god panel ----
+function openGod() {
+  if (!state || !(state.phase === 'city' || state.phase === 'arena')) return;
+  bag = false; shop = shop?.panel ? null : shop; for (const k in keys) keys[k] = false; fire = false; sendInput(); ui();
+  $('god').hidden = false;
+}
+$('god').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const god = extra => send({ t: 'god', code: GOD_CODE, ...extra });
+  if (b.dataset.god === 'ak') god({ give: 'ak47' });
+  if (b.dataset.god === 'set') god({ hp: +$('godHp').value || undefined, str: +$('godStr').value || undefined });
+  if (b.dataset.god === 'reset') god({ reset: true });
+  if (b.dataset.god === 'close') $('god').hidden = true;
+  b.blur();
+};
 
 // ---- render with snapshot interpolation ----
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -677,7 +831,7 @@ function mountainFrame(t) {
   for (const [x, z, dir] of b.rt) roots(ctx, x, WORLD.ground + z, dir);
   for (const [, paint] of things.sort((a, c) => a[0] - c[0])) paint();
   if (mt.phase === 'link' && golems.length === 2) M.drawLink(ctx, golems[0].x, WORLD.ground + golems[0].z - 150, golems[1].x, WORLD.ground + golems[1].z - 150, t);
-  for (const [x, y, a, kind] of b.ar) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
+  for (const [x, y, a, kind] of b.ar) drawShot(ctx, x, y, a, kind);
   if (mt.phase === 'god') { M.godWarningAndThunder(ctx, god, t); M.drawEnergyWaves(ctx, b.wv); }
   else Q.drawRocks(ctx, [], b.wv, t);
   M.drawBolts(ctx, b.bl);
@@ -714,7 +868,7 @@ function knightFrame(t) {
   }, (b.sk || []).map(s => [s[1], () => Q.drawSkeleton(ctx, s, t)]));
   blood([], []);
   for (const [x, z, dir] of b.rt) roots(ctx, x, WORLD.ground + z, dir);
-  for (const [x, y, a, kind] of b.ar) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
+  for (const [x, y, a, kind] of b.ar) drawShot(ctx, x, y, a, kind);
   ctx.restore();
   K.drawKnightBars(ctx, b.kn, b.left);
   if (me.dead) { ctx.textAlign = 'center'; ctx.fillStyle = '#ea5648'; ctx.font = 'bold 44px monospace'; ctx.fillText('KNOCKED OUT', 480, 230); }
@@ -745,7 +899,7 @@ function bossFrame(t) {
     ...(b.sk || []).map(s => [s[1], () => Q.drawSkeleton(ctx, s, t)])];
   for (const [x, z, dir] of b.rt) roots(ctx, x, WORLD.ground + z, dir);
   for (const [, paint] of things.sort((a, c) => a[0] - c[0])) paint();
-  for (const [x, y, a, kind] of b.ar) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
+  for (const [x, y, a, kind] of b.ar) drawShot(ctx, x, y, a, kind);
   Q.drawRocks(ctx, b.rk, b.wv, t);
   ctx.restore();
   if (tr.st !== 'dead') Q.drawBossBar(ctx, tr, b.left);
@@ -753,6 +907,10 @@ function bossFrame(t) {
   if (tr.st === 'stun') { ctx.fillStyle = '#ffe03a'; ctx.fillText('NOW HIT HIM!', 480, 110); }
   if (tr.st === 'dead') { ctx.fillStyle = '#ffe03a'; ctx.fillText(b.took ? 'Take the head out through the door on the left (E)' : 'The troll is dead. Take his head! (E)', 480, 100); if (b.took && me.x < 130) button(60, WORLD.ground - 210); }
   if (me.dead) { ctx.fillStyle = '#ea5648'; ctx.font = 'bold 44px monospace'; ctx.fillText('KNOCKED OUT', 480, 230); }
+}
+// people standing around breathe too
+function breathe(x, phase, t, paint) {
+  ctx.save(); ctx.translate(x, WORLD.ground); ctx.scale(1, 1 + 0.012 * Math.sin(t / 460 + phase)); ctx.translate(-x, -WORLD.ground); paint(); ctx.restore();
 }
 function frame() {
   prompt = null;
@@ -799,10 +957,11 @@ function frame() {
       if (!city) for (const s of f) { ctx.fillStyle = 'rgba(60,35,20,0.3)'; ctx.beginPath(); ctx.ellipse(s.x, WORLD.ground + s.z, 26, 6, 0, 0, Math.PI * 2); ctx.fill(); }
       if (city && state?.phase === 'city') {
         Q.drawArch(ctx);
+        J.drawSpots(ctx, t, state.players.some(p => p.job?.id === 'pigs'));
         if (questMine() && quest().stage === 'crystal') for (const c of quest().crystals) if (searched.has(c.x)) Q.drawCrystal(ctx, c, WORLD.ground, t);
-        Q.drawGoblins(ctx, t, quest().owner === null || (questMine() && quest().stage === 'head'));
-        Q.drawOldGod(ctx, t, godQuest().owner === null, ['god', 'done'].includes(godQuest().stage));
-        K.drawShrine(ctx, t); K.drawStreetKnight(ctx, t, knightOpen());
+        breathe(GOBLINS.x, 0, t, () => Q.drawGoblins(ctx, t, quest().owner === null || (questMine() && quest().stage === 'head')));
+        breathe(OLD_GOD.x, 2, t, () => Q.drawOldGod(ctx, t, godQuest().owner === null, ['god', 'done'].includes(godQuest().stage)));
+        K.drawShrine(ctx, t); breathe(KNIGHT.x, 4, t, () => K.drawStreetKnight(ctx, t, knightOpen()));
         const x = wildHorse();
         if (x !== null) { const v = horseSpeed(townTime(), you); ctx.save(); ctx.translate(x, WORLD.ground); horse(ctx, { an: x / 14, gait: Math.abs(v) < 20 ? 'stand' : Math.abs(v) > 80 ? 'run' : 'walk', dir: Math.sign(v) }); ctx.restore(); }
         drawPets(f, t);
@@ -816,17 +975,21 @@ function frame() {
           ctx.globalAlpha = 1 - Math.max(0, (t - door.at - 600) / 400);
         } else if (s.inside) continue;
         else if (i === you) s = predictArm(s, t);
-        fighter(city ? carrying(s, i) : s, state.players[i], i, i === you); ctx.globalAlpha = 1;
+        if (city && s.job === 'pigs') J.drawFeeding(ctx, t, s, state.players[i], i, i === you);
+        else fighter(city ? carrying(s, i) : s, state.players[i], i, i === you);
+        ctx.globalAlpha = 1;
       }
       if (!city) f.forEach(s => { if (s.beam !== undefined) M.drawBeam(ctx, s, s.beam, t); });
       const other = f[1 - you];
-      if (other.inside) { const s = SHOPS.find(s => s.id === other.inside); ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText('Rival is inside', s.x, 295); }
+      const at = other.inside && (SHOPS.find(s => s.id === other.inside)?.x ?? Object.values(JOBS).find(j => j.inside === other.inside)?.x);
+      if (at) { ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText(SHOPS.some(s => s.id === other.inside) ? 'Rival is inside' : 'Rival is working', at, 295); }
       for (const s of snap.sk || []) Q.drawSkeleton(ctx, s, t);
       const near = !door && nearShop();
       
-      for (const [x, y, a, kind] of snap.ar || []) kind === 2 ? leaf(ctx, x, y) : (kind ? drawOrb : drawArrow)(ctx, x, y, a);
+      for (const [x, y, a, kind] of snap.ar || []) drawShot(ctx, x, y, a, kind);
       ctx.restore();
-      if (nearGoblins() && !dialog) button(GOBLINS.x - cam, 260);
+      if (nearJob() && !near) button(JOBS[nearJob()].x - cam, 210);
+      else if (nearGoblins() && !dialog) button(GOBLINS.x - cam, 260);
       else if (nearOld() && !dialog) button(OLD_GOD.x - cam, 280);
       else if (nearPath()) button(MOUNTAIN_PATH.x - cam, 290);
       else if (nearKnight()) button(KNIGHT.x - cam, 250);
@@ -834,6 +997,11 @@ function frame() {
       else if (city && nearSpot() !== null) button(nearSpot() - cam, 250);
       else if (city && nearArch() !== null) button((nearArch() ? STREET.arch : STREET_EXIT) - cam, 190);
       if (!door && !near && nearHorse() !== null) button(nearHorse() - cam, 300);
+      const job = city && working();
+      if (job) {
+        if (job.id !== 'pigs') J.drawWorkRoom(ctx, t, job.id, f[you], state.players[you], you);
+        J.drawProgress(ctx, job.id, (t - jobStart) / 1000 / JOBS[job.id].time);
+      }
       if (city && toast && t - toast.at < 3000) { ctx.fillStyle = '#272736'; ctx.fillRect(230, 60, 500, 30); ctx.fillStyle = '#8fde5d'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center'; ctx.fillText(toast.text, 480, 80); }
       if (city && spin && t - spin.at < K.SPIN.show) K.drawSpin(ctx, spin.result, t - spin.at);
       if (!city && f[you].offer !== undefined) {
@@ -842,7 +1010,7 @@ function frame() {
         ctx.fillStyle = '#f4e3c1'; ctx.font = 'bold 14px monospace'; ctx.fillText('Now: stand up, fully healed and stronger. After this fight: -10% of every stat.', 480, 180);
         ctx.fillStyle = '#ffe03a'; ctx.font = 'bold 20px monospace'; ctx.fillText('E: sign the contract      Q: stay dead', 480, 218);
       } else if (!city && f[1 - you].offer !== undefined) { ctx.fillStyle = '#ff5a4a'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center'; ctx.fillText('Your rival is bargaining with the devil...', 480, 130); }
-      if (near) button(near.x - cam, 215);
+      if (near) button(near.x - cam, near.panel ? 340 : 215);
       else if (door && city && isDown()) button(door.shop.x - cam, 215);
       if (city && inStreet(other.x) === inStreet(cam) && (other.x - cam < 0 || other.x - cam > WORLD.w)) { ctx.fillStyle = '#4b5bab'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(other.x < cam ? '◀ RIVAL' : 'RIVAL ▶', other.x < cam ? 60 : 900, 40); }
     }

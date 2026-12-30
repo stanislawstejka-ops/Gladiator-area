@@ -62,10 +62,10 @@ export class BossFight extends Fight {
   }
   flyArrows() {
     this.arrows = this.arrows.filter(r => {
-      r.vy += (r.magic ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
+      r.vy += (r.magic || r.bullet ? 0 : r.leaf ? 2 : 9) * DT; r.x += r.vx * DT; r.y += r.vy * DT; r.life -= DT;
       const x = r.x * S, y = r.y * S;
       if (this.touches(x, y, -10) && this.level(r.z) && this.troll.st !== 'dead') {
-        this.hurtTroll(r.magic || r.leaf || BOW.minDamage + (BOW.maxDamage - BOW.minDamage) * r.charge, x, y, 'blade'); return false;
+        this.hurtTroll(this.arrowDamage(r), x, y, 'blade'); return false;
       }
       return r.life > 0 && y < G && x > 10 && x < WORLD.w - 10;
     });
@@ -174,6 +174,6 @@ export class BossFight extends Fight {
     return { l: changed ? this.me.l : undefined, f: this.snapshot(), sk: this.minionList(),
       tr: { x: r(t.x), y: r(t.y), z: r(t.z), toz: r(t.toz || 0), face: t.face, hp: t.hp, st: t.st, t: r(t.t * 100) / 100, atk: t.atk, from: r(t.from || 0), to: r(t.to || 0), head: this.took ? null : r(this.headX()) },
       rk: this.rocks.map(k => [r(k.x), r(k.y + k.z), r(k.size)]), wv: this.waves.map(w => [r(w.x), w.dir]), took: this.took, left: r(TROLL.timeLimit - this.time),
-      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
+      ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : a.bullet ? 3 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };
   }
 }

@@ -15,6 +15,7 @@ export const WEAPONS = {
   goblin_blade: { name: 'Goblin blade', weight: 1.2, damage: 19, durability: 300, speed: 15, strength: 10, length: 1.0, width: 0.14, price: 0, grip: 1.0, material: 'metal' }, // quest reward, not sold
   lance:  { name: "Knight's lance", weight: 3.0, damage: 24, durability: 260, speed: 11, strength: 12, length: 2.0, width: 0.12, price: 0, grip: 0.25, material: 'metal' }, // beat the knight
   gold_spear: { name: 'Golden spear', weight: 2.0, damage: 34, durability: 90, speed: 12, strength: 10, length: 1.7, width: 0.10, price: 0, grip: 0.25, material: 'metal' }, // from the shrine
+  ak47:   { name: 'AK-47',  weight: 2.0, damage: 10, durability: 9999, speed: 16, strength: 0, length: 0.75, width: 0.14, price: 0, grip: 0, material: 'metal', auto: { every: 0.1, damage: 11 } }, // god panel only
   shield: { name: 'Shield', weight: 2.5, damage: 6,  durability: 160,  speed: 10, strength: 10, length: 0.2,  width: 1.0,  price: 60,  grip: 0, material: 'wood' },
 };
 
@@ -70,6 +71,7 @@ export const SHOPS = [
   { id: 'alch',  name: 'Alchemist',  bx: 1180, x: 1092, scale: 4,   sprite: 'wizard', inside: { sprite: 'wizard_in', frames: 33, ms: 300, y: 0, wall: '#43434f', ownDoor: true }, talk: 390 },
   { id: 'witch', name: 'Witch',      bx: 1580, x: 1580, scale: 3.6, sprite: 'witch_house', inside: { sprite: 'witch_in', frames: 1, ms: 1000, y: 0, wall: '#43434f' }, talk: 390 },
   { id: 'train', name: 'Training',   bx: 2020, x: 2081, scale: 5.5, sprite: 'house', inside: { sprite: 'gym_in', frames: 20, ms: 200, y: -20, wall: '#322947' },     talk: 420 },
+  { id: 'upgrade', name: 'Upgrades', bx: 2450, x: 2450, scale: 3.1, sprite: 'upgrade_store', panel: true, talk: 0 }, // E opens it at the door
   { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
   { id: 'cave',  name: 'Cave',       bx: 4003, x: 4105, scale: 3.75, sprite: 'cave',                      talk: 0 },
 ];
@@ -99,9 +101,9 @@ export const REPS = [8, 12];        // reps needed for level 1, then level 2
 export const TRAIN = {
   abs:   { name: 'Sit-ups',            gain: 'abs, +20 health' },
   chest: { name: 'Push-ups',           gain: 'chest, +1 strength in both arms' },
-  armL:  { name: 'Dumbbell, left arm', gain: '+2 left arm strength' },
-  armR:  { name: 'Dumbbell, right arm', gain: '+2 right arm strength' },
-  legs:  { name: 'Deadlift',           gain: 'legs, +2 leg strength' },
+  armL:  { name: 'Dumbbell, left arm', gain: '+2 left arm strength, +15 health' },
+  armR:  { name: 'Dumbbell, right arm', gain: '+2 right arm strength, +15 health' },
+  legs:  { name: 'Deadlift',           gain: 'legs, +2 leg strength, +15 health' },
 };
 export const untrained = () => Object.fromEntries(Object.keys(TRAIN).map(k => [k, 0]));
 // You need the limbs for the exercise (body = which body parts the player still has).
@@ -118,10 +120,31 @@ export const POTIONS = {
 // What each shop sells (training has its own list; the alchemist can also heal lost limbs).
 export const STOCK = {
   smith: { Weapons: ['sword', 'axe', 'axe_blue', 'axe_skull', 'hammer', 'spear', 'shield', 'bow', 'arrows'],
-           Armor: ['helm_knight', 'helm_horned', 'leather_chest', 'gem_chest', 'diamond_chest', 'leather_greaves', 'gem_greaves', 'diamond_greaves',
-                   'leather_boots', 'gem_boots', 'diamond_boots', 'leather_shoulders', 'gem_shoulders', 'diamond_shoulders'] },
+           Armor: ['set_leather', 'set_gem', 'set_diamond', 'helm_knight', 'helm_horned'] }, // body armor is sold as whole sets
   alch:  { Potions: ['heal', 'rage', 'speed', 'mana'], Magic: ['staff1', 'staff2', 'staff3', 'helm_wizard'] },
 };
+// Armor is sold as a complete set: chest, both shoulders, both leg guards and both boots. Cheaper than the pieces.
+const set = (name, m, price, ore) => ({ name, price, ore, pieces: [['chest', `${m}_chest`], ['bracersL', `${m}_shoulders`], ['bracersR', `${m}_shoulders`], ['greaves', `${m}_greaves`], ['boots', `${m}_boots`]] });
+export const SETS = { set_leather: set('Leather set', 'leather', 140, 0), set_gem: set('Gem set', 'gem', 290, 0), set_diamond: set('Diamond set', 'diamond', 470, 5) };
+// What a set costs for this body: centaurs can't wear the leg pieces, so they don't pay for them.
+export function setOffer(l, id) {
+  const s = SETS[id], pieces = s.pieces.filter(([k]) => !(isCentaur(l) && (k === 'greaves' || k === 'boots')));
+  const full = list => list.reduce((n, [, a]) => n + ARMOR[a].price, 0);
+  return { ...s, pieces, price: Math.round(s.price * full(pieces) / full(s.pieces)) };
+}
+// ---- weapon upgrades (the upgrade shop). Each level: more damage and more durability. ----
+export const UPGRADE = { max: 3, damage: 0.15, durability: 0.2 };
+export const upBoost = lv => 1 + UPGRADE.damage * (lv || 0);
+export const maxDur = (type, lv) => Math.round(WEAPONS[type].durability * (1 + UPGRADE.durability * (lv || 0)));
+export const upgradePrice = (type, lv) => 30 + 30 * (lv || 0) + Math.round((type === 'bow' ? BOW.price : WEAPONS[type].price) / 5);
+export const lvName = (name, lv) => lv ? `${name} +${lv}` : name;
+// ---- town jobs: press E at the spot, wait, get paid. Repeat as often as you like. ----
+export const JOBS = {
+  pigs:   { name: 'Feed the pigs', x: 135,  time: 10, pay: 15 },
+  dishes: { name: 'Wash dishes',   x: 840, time: 15, pay: 25, inside: 'tavern' },
+  toilet: { name: 'Clean toilets', x: 3650, time: 20, pay: 35, inside: 'toilet' },
+};
+export const GOD_CODE = 'kirolo';
 export const RULES = { prep: 180, winsNeeded: 3, maxFights: 5, startMoney: 160, income: 120, winBonus: 60, baseHp: 200, suddenDeath: 90 };
 
 // ---- weight (kg). Heavier = slower, lower jump, and harder pushes. All numbers are easy to change here. ----
@@ -149,9 +172,17 @@ export function weightOf(l) {
     const kind = p.slice(0, 3);
     if (!l.body[p]) kg -= WEIGHT.lost[kind]; else kg += WEIGHT.part[kind][l.body[p]] || 0;
   }
+  // whatever was on a lost limb weighs nothing any more
   for (const side of ['armL', 'armR']) { const w = l.weapons[side]; if (w && w.dur > 0 && l.body[side]) kg += itemWeight(w.type); }
-  if (l.bow) kg += WEIGHT.bow;
-  for (const a of Object.values(l.armor)) if (a && a.dur > 0) kg += itemWeight(a.type);
+  if (l.bow && l.body.armL && l.body.armR) kg += WEIGHT.bow;
+  const legs = (l.body.legL ? 1 : 0) + (l.body.legR ? 1 : 0);
+  for (const [slot, a] of Object.entries(l.armor)) {
+    if (!a || a.dur <= 0) continue;
+    if (slot.startsWith('bracers') && !l.body['arm' + slot.slice(-1)]) continue;
+    kg += itemWeight(a.type) * (slot === 'greaves' || slot === 'boots' ? legs / 2 : 1);
+  }
+  const p = l.pocket; // the free slot
+  if (p) kg += p.kind === 'potion' ? 0.5 : p.kind === 'ore' ? 1 : p.kind === 'bow' ? WEIGHT.bow : p.type && p.kind !== 'relic' ? itemWeight(p.type) : 0;
   return Math.round(kg);
 }
 export const speedFactor = kg => Math.max(0.65, Math.min(1.08, 1 - (kg - WEIGHT.body) * 0.005));
@@ -197,8 +228,14 @@ export const BEAM = { charge: 1.6, fire: 1.2 }; // the god's head: once per head
 export const LIFT = { margin: 3, struggle: 0.55, cant: 0.3 }; // short by up to "margin" = you struggle, more = you can't lift it
 export const armStrength = (l, side) => {
   const b = l.body[side];
-  return b ? (BODY.arm[b].str + ((l.train[side] || 0) + (l.train.chest || 0) / 2) * 2) * (b === 'rot' ? ROT.strength : 1) * cursed(l) : 0;
+  return b ? (l.godStr ?? BODY.arm[b].str + ((l.train[side] || 0) + (l.train.chest || 0) / 2) * 2) * (b === 'rot' ? ROT.strength : 1) * cursed(l) : 0;
 };
+// ---- health. Training any limb (or abs) raises your maximum. ----
+export const LIMB_HEALTH = 15; // per training level of an arm or the legs
+export const limbHealth = l => LIMB_HEALTH * ((l.body.armL ? l.train.armL || 0 : 0) + (l.body.armR ? l.train.armR || 0 : 0) + (l.body.legL || l.body.legR ? l.train.legs || 0 : 0));
+export const maxHealth = l => l.godHp ?? Math.round((RULES.baseHp + l.vigor + limbHealth(l) + (isCentaur(l) ? HORSE.health : 0)) * cursed(l));
+// health of one body part; a huge health from the god panel toughens the parts too
+export const partMax = (l, p) => l.body[p] ? Math.round((BODY[kindOf(p)][l.body[p]].hp + (p === 'torso' ? l.vigor : 0)) * Math.max(1, (l.godHp || 0) / RULES.baseHp)) : 0;
 export function lifting(strength, type) {
   const need = WEAPONS[type]?.strength || 0;
   return strength >= need ? 'ok' : need - strength <= LIFT.margin ? 'struggle' : 'cant';

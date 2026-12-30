@@ -9,8 +9,15 @@
     <div><input id="code" maxlength="6" placeholder="CODE"> <button id="join">Join</button></div>
     <p id="msg"></p></div>
   <div id="shop" class="panel" hidden></div>
+  <div id="abilities" hidden></div>
+  <button id="ready" hidden></button>
+  <div id="banner" hidden></div>
+  <div id="god" class="panel" hidden><h2>God panel</h2>
+    <button data-god="ak">Give me an AK-47</button>
+    <div>Health <input id="godHp" type="number" min="1" max="999999" placeholder="200"></div>
+    <div>Strength <input id="godStr" type="number" min="1" max="999999" placeholder="10"></div>
+    <button data-god="set">Set</button> <button data-god="reset">Back to normal</button> <button data-god="close">Close</button></div>
   <div id="workout" hidden><button id="rep"><i></i><span></span></button><button id="stop">Stop (E)</button></div>
 </div>
-<p id="help">A/D move · Shift run · Space jump · W/S up and down in the arena · C crouch · Mouse swings the arm · Right click kicks · X switch hand · 1–5 quick equip · Q or double-tap A/D dash · G summon skeletons (goblin blades) · I equipment · R roots (root arm) · T god's head · F bow (hold click, release) · E enter / talk / shrine / knight · Click mines in the cave · S/W cave ladders · H heal</p>
 <script type="module" src="js/main.js"></script>
 </body></html>

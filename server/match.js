@@ -4,12 +4,12 @@ import { Fight } from './world.js';
 import { BossFight } from './boss.js';
 import { KnightFight } from './knight.js';
 import { MountainFight } from './mountain.js';
-import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, KNIGHT, SHRINE } from '../shared/data.js';
+import { WITCH, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, ORES, noOres, MINE_TIME, CAVE_LEVELS, CAVE, BOW, ARROWS, REP_TIME, REPS, untrained, canTrain, STOCK, ARMOR_KEY, WEAPONS, ARMOR, BODY, POTIONS, TRAIN, RULES, SHOPS, PARTS, kindOf, GOBLINS, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, KNIGHT, SHRINE, SETS, setOffer, UPGRADE, maxDur, upgradePrice, JOBS, GOD_CODE, partMax, limbHealth } from '../shared/data.js';
 
 const fresh = () => ({ money: RULES.startMoney, score: 0, vigor: 0, train: untrained(), reps: untrained(),
   body: Object.fromEntries(PARTS.map(p => [p, 'flesh'])), weapons: { armL: null, armR: null }, armor: {},
   potions: { heal: 0, rage: 0, speed: 0 }, mana: 0, bow: false, arrows: 0, ores: noOres(),
-  godHead: false, heart: false, devil: false, cursed: 0, lost: {}, backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
+  godHead: false, heart: false, devil: false, cursed: 0, pocket: null, job: null, bowLv: 0, lost: {}, backpack: [], caught: { horse: false, rot: false }, wild: { horse: false, rot: null } });
 
 // Random ores for every cave level, scattered over the floor, the back wall and the ceiling.
 // x is across the screen, y is the height of the ore's centre above that level's floor, rot its angle.
@@ -81,14 +81,14 @@ export class Match {
   }
   sync() { // only what changed since the last time goes out
     const msg = { t: 'state', phase: this.phase, time: Math.ceil(this.timer), paused: this.paused(), winner: this.result ?? null,
-      champion: this.champion ?? null, quest: this.quest, god: this.god, knight: this.knight, away: this.bosses.findIndex(Boolean), players: this.players.map(p => p.l) };
+      champion: this.champion ?? null, ready: this.ready, quest: this.quest, god: this.god, knight: this.knight, away: this.bosses.findIndex(Boolean), players: this.players.map(p => p.l) };
     const key = JSON.stringify(msg);
     msg.age = this.phase === 'city' ? this.townTime() : 0;
     for (const p of this.players) if (p.sent !== key && p.ws?.readyState === 1) { p.sent = key; this.send(p, msg); }
   }
   paused() { return this.phase !== 'lobby' && this.players.some(p => !p.ws); }
 
-  city() { for (const p of this.players) { p.session = null; p.cave = null; p.mineTick = -1e9; } this.phase = 'city'; this.timer = Number(process.env.PREP_SECONDS) || RULES.prep; this.result = null; this.fight = new Fight(this.players.map(p => p.l), { combat: false }); this.wild(); this.sync(); }
+  city() { for (const p of this.players) { p.session = null; p.cave = null; p.mineTick = -1e9; p.job = null; p.l.job = null; } this.ready = [false, false]; this.phase = 'city'; this.timer = Number(process.env.PREP_SECONDS) || RULES.prep; this.result = null; this.fight = new Fight(this.players.map(p => p.l), { combat: false }); this.wild(); this.sync(); }
   // a new horse in the street and a rot in the cave, one of each for every player who doesn't have one yet
   questStep(p, i, a, id) {
     const q = this.quest, f = this.fight.f[i], l = p.l;
@@ -119,7 +119,7 @@ export class Match {
     if (f.inside !== 'cave') return false;
     if (a === 'unlock' && q.stage === 'door') { q.stage = 'open'; return true; }
     if (a === 'enter' && q.stage === 'open' && !this.bosses[i]) {
-      this.bosses[i] = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 5); return true;
+      this.bosses[i] = new BossFight(l); p.session = null; q.stage = 'fight'; this.timer = Math.max(this.timer, 15); return true;
     }
     return false;
   }
@@ -133,9 +133,18 @@ export class Match {
       q.owner = i; q.stage = 'mountain'; return true;
     }
     if (a === 'go' && q.owner === i && (q.stage === 'mountain' || q.stage === 'god') && !this.bosses[i] && Math.abs(x - MOUNTAIN_PATH.x) < 170) {
-      this.bosses[i] = new MountainFight(p.l, q.stage === 'god'); p.session = null; this.timer = Math.max(this.timer, 5); return true;
+      this.bosses[i] = new MountainFight(p.l, q.stage === 'god'); p.session = null; this.timer = Math.max(this.timer, 15); return true;
     }
     return false;
+  }
+  // time is up while someone is still fighting a boss: the fight is broken off, nothing is lost
+  horn() {
+    this.bosses.forEach((b, i) => {
+      if (!b) return;
+      const done = b instanceof MountainFight ? b.phase === 'loot' : b instanceof KnightFight ? b.troll.hp <= 0 && b.knight?.hp <= 0 : b.troll.st === 'dead';
+      b.over = done ? 'win' : 'horn';
+      this.endBoss(i);
+    });
   }
   // a boss fight is over. Troll: win = you carry his head. God: his head is yours to use in the arena. Knight: his lance.
   // Losing costs nothing.
@@ -146,25 +155,25 @@ export class Match {
     else if (kind === 'mountain') {
       if (won) { this.god.stage = 'done'; l.godHead = true; }
       else if (boss.over === 'leave') this.god.stage = 'done';
-      else if (boss.god) this.god.stage = 'god';
+      else if (boss.god || boss.phase === 'absorb' || boss.phase === 'choice') this.god.stage = 'god';
     } else {
       this.knight.by = null;
       if (won) { this.knight.beaten = i; this.give(l, 'lance'); this.fight = this.rebuildCity(); }
     }
     const f = this.fight.f[i]; f.inside = null; f.keys = {}; f.fire = false;
-    this.send(this.players[i], { t: 'bossend', won, kind, left: boss.over === 'leave', god: !!(kind === 'mountain' && boss.god) });
+    this.send(this.players[i], { t: 'bossend', won, horn: boss.over === 'horn', kind, left: boss.over === 'leave', god: !!(kind === 'mountain' && boss.god) });
     this.sync();
   }
   // a prize weapon goes into your best free hand, or else the backpack (it never gets lost)
   give(l, type) {
     const side = ['R', 'L'].find(s => !l.weapons['arm' + s] && !this.unfit(l, type, s));
-    const item = { type, dur: WEAPONS[type].durability };
+    const item = { type, dur: WEAPONS[type].durability, lv: 0 };
     if (side) l.weapons['arm' + side] = item; else l.backpack.push({ kind: 'weapon', ...item });
   }
   challenge(p, i) {
     const f = this.fight.f[i], k = this.knight;
     if (this.phase !== 'city' || this.paused() || f.inside || k.beaten !== null || k.by !== null || this.bosses[i] || Math.abs(f.root.getPosition().x * 50 - KNIGHT.x) > 170) return false;
-    k.by = i; this.bosses[i] = new KnightFight(p.l); p.session = null; this.timer = Math.max(this.timer, 5); return true;
+    k.by = i; this.bosses[i] = new KnightFight(p.l); p.session = null; this.timer = Math.max(this.timer, 15); return true;
   }
   // one spin at the shrine
   roll() {
@@ -251,7 +260,7 @@ export class Match {
   stash(l, kind, item, always) { // put something worn into the backpack; broken things are thrown away
     if (!item || item.dur <= 0) return true;
     if (l.backpack.length >= BACKPACK && !always) return false;
-    l.backpack.push({ kind, type: item.type, dur: item.dur }); return true;
+    l.backpack.push({ kind, type: item.type, dur: item.dur, lv: item.lv }); return true;
   }
 
   // Why a thing can't go on this body (null = it can).
@@ -266,7 +275,7 @@ export class Match {
     l.backpack.splice(index, 1);
     if (it.kind === 'weapon') {
       this.stash(l, 'weapon', l.weapons['arm' + side], true);
-      l.weapons['arm' + side] = { type: it.type, dur: it.dur };
+      l.weapons['arm' + side] = { type: it.type, dur: it.dur, lv: it.lv };
     } else {
       const a = ARMOR[it.type], key = ARMOR_KEY(it.type, side);
       this.stash(l, 'armor', l.armor[key], true);
@@ -289,7 +298,141 @@ export class Match {
     this.fight = this.rebuildCity(); return true;
   }
 
+  // ---- the equipment screen: drag things between your body, the backpack and the free slot ----
+  // from: bag:N, slot:armL, potion:heal, ore:blue, bow, heart, godHead, pocket   to: pocket, bag, armL, chest, legs...
+  drag(p, from, to) {
+    const l = p.l, before = structuredClone(l), fail = () => { p.l = before; return false; };
+    const [where, key] = from.split(':');
+    let it = null;
+    if (where === 'bag') { it = l.backpack[+key]; if (!it) return false; l.backpack.splice(+key, 1); }
+    else if (where === 'slot') {
+      const weapon = key === 'armL' || key === 'armR', box = weapon ? l.weapons : l.armor;
+      if (!Object.hasOwn(box, key) || !box[key] || box[key].dur <= 0) return false;
+      const w = box[key]; it = { kind: weapon ? 'weapon' : 'armor', type: w.type, dur: w.dur, lv: w.lv };
+      if (weapon) l.weapons[key] = null; else delete l.armor[key];
+    } else if (where === 'potion') { if (!['heal', 'rage', 'speed'].includes(key) || !l.potions[key]) return false; l.potions[key]--; it = { kind: 'potion', type: key }; }
+    else if (where === 'ore') { if (!Object.hasOwn(ORES, key) || !l.ores[key]) return false; l.ores[key]--; it = { kind: 'ore', type: key }; }
+    else if (where === 'bow') { if (!l.bow) return false; l.bow = false; it = { kind: 'bow', type: 'bow', lv: l.bowLv }; }
+    else if (where === 'heart' || where === 'godHead') { if (!l[where]) return false; l[where] = false; it = { kind: 'relic', type: where }; }
+    else if (where === 'pocket') { it = l.pocket; if (!it) return false; l.pocket = null; }
+    else return false;
+
+    // put a thing back where things of its sort live
+    const store = x => {
+      if (x.kind === 'potion') l.potions[x.type]++;
+      else if (x.kind === 'ore') l.ores[x.type]++;
+      else if (x.kind === 'bow') l.bow = true;
+      else if (x.kind === 'relic') l[x.type] = true;
+      else { if (l.backpack.length >= BACKPACK) return false; l.backpack.push(x); }
+      return true;
+    };
+    if (to === 'pocket') {
+      if (where === 'pocket') return fail();
+      const old = l.pocket; l.pocket = null;
+      if (old && !store(old)) return fail();
+      l.pocket = it;
+    } else if (to === 'bag') { if (!store(it)) return fail(); }
+    else { // wearing it
+      const a = it.kind === 'armor' && ARMOR[it.type];
+      const side = to.endsWith('L') ? 'L' : 'R';
+      const right = it.kind === 'weapon' ? to === 'armL' || to === 'armR'
+        : !!a && (a.sided ? to.startsWith('bracers') : to === a.slot || (to === 'legs' && (a.slot === 'greaves' || a.slot === 'boots')));
+      if (!right || this.unfit(l, it.type, side)) return fail();
+      const slot = it.kind === 'weapon' ? 'arm' + side : ARMOR_KEY(it.type, side);
+      const box = it.kind === 'weapon' ? l.weapons : l.armor, old = box[slot];
+      if (old && old.dur > 0) {
+        if (where === 'slot' && it.kind === 'weapon') l.weapons[key] = old; // hand to hand: they swap
+        else if (!this.stash(l, it.kind, old)) return fail();
+      }
+      box[slot] = it.kind === 'weapon' ? { type: it.type, dur: it.dur, lv: it.lv } : { type: it.type, parts: a.sided ? ['arm' + side] : a.parts, dur: it.dur };
+    }
+    this.fight = this.rebuildCity(); return true;
+  }
+
+  // ---- the upgrade shop ----
+  upgrade(i, where) {
+    const l = this.players[i].l, shop = SHOPS.find(s => s.id === 'upgrade'), x = this.fight.f[i].root.getPosition().x * 50;
+    if (Math.abs(x - shop.x) > 110) return false;
+    let type, lv, item = null;
+    if (where === 'bow') { if (!l.bow) return false; type = 'bow'; lv = l.bowLv || 0; }
+    else {
+      item = where === 'armL' || where === 'armR' ? l.weapons[where] : /^bag:\d$/.test(where) && l.backpack[+where.slice(4)]?.kind === 'weapon' ? l.backpack[+where.slice(4)] : null;
+      if (!item || item.dur <= 0 || item.type === 'ak47') return false;
+      type = item.type; lv = item.lv || 0;
+    }
+    const price = upgradePrice(type, lv);
+    if (lv >= UPGRADE.max || l.money < price) return false;
+    l.money -= price;
+    if (item) { item.lv = lv + 1; item.dur = maxDur(type, item.lv); } else l.bowLv = lv + 1; // an upgrade also repairs
+    this.fight = this.rebuildCity(); return true;
+  }
+
+  buySet(i, id) {
+    const l = this.players[i].l, o = setOffer(l, id);
+    // what you already wear (and pieces for a limb you don't have) goes into the backpack
+    const fits = k => !k.startsWith('bracers') || (l.body['arm' + k.slice(-1)] && l.body['arm' + k.slice(-1)] !== 'rot');
+    const spare = o.pieces.filter(([k]) => !fits(k) || l.armor[k]?.dur > 0).length;
+    if (l.backpack.length + spare > BACKPACK || o.ore > l.ores.blue || l.money < o.price) return false;
+    l.money -= o.price; l.ores.blue -= o.ore;
+    for (const [k, type] of o.pieces) {
+      const a = ARMOR[type];
+      if (!fits(k)) { l.backpack.push({ kind: 'armor', type, dur: a.durability }); continue; }
+      this.stash(l, 'armor', l.armor[k]);
+      l.armor[k] = { type, parts: a.sided ? ['arm' + k.slice(-1)] : a.parts, dur: a.durability };
+    }
+    return true;
+  }
+  sellSet(i, id) {
+    const l = this.players[i].l; let got = 0;
+    for (const [k, type] of SETS[id].pieces) {
+      const a = l.armor[k]; if (a?.type !== type) continue;
+      got += Math.floor(ARMOR[type].price / 2 * a.dur / ARMOR[type].durability); delete l.armor[k];
+    }
+    l.money += got; return got > 0;
+  }
+
+  // ---- town jobs ----
+  work(p, i, id) {
+    const f = this.fight.f[i];
+    if (id === null) { if (!p.job) return false; this.stopWork(p, f); return true; }
+    const job = Object.hasOwn(JOBS, id) && JOBS[id];
+    if (!job || this.phase !== 'city' || this.paused() || p.job || f.inside || this.bosses[i] || !(p.l.body.armL || p.l.body.armR) || Math.abs(f.root.getPosition().x * 50 - job.x) > 110) return false;
+    p.job = { id, left: job.time }; p.jobs = (p.jobs || 0) + 1; p.l.job = { id, n: p.jobs, done: false };
+    f.job = id; f.inside = job.inside || null; f.keys = {}; f.fire = false; return true;
+  }
+  stopWork(p, f) { p.job = null; p.l.job = null; f.job = null; f.inside = null; }
+
+  // ---- the secret god panel ----
+  cheat(p, i, m) {
+    if (m.code !== GOD_CODE || (this.phase !== 'city' && this.phase !== 'arena')) return false;
+    const boss = this.bosses[i];
+    const loadouts = new Set([p.l, ...(boss ? [boss.me.l] : [])]);
+    const num = v => Number.isFinite(v) && v > 0 ? Math.min(999999, Math.max(1, Math.round(v))) : null;
+    for (const l of loadouts) {
+      if (m.reset) { delete l.godHp; delete l.godStr; }
+      if (num(m.hp)) l.godHp = num(m.hp);
+      if (num(m.str)) l.godStr = num(m.str);
+      if (m.give === 'ak47' && !Object.values(l.weapons).some(w => w?.type === 'ak47')) {
+        const at = l.backpack.findIndex(w => w.type === 'ak47');
+        if (at >= 0) l.backpack.splice(at, 1);
+        const side = ['armR', 'armL'].find(s => l.body[s] && l.body[s] !== 'rot');
+        const gun = { type: 'ak47', dur: WEAPONS.ak47.durability, lv: 0 };
+        if (side) { this.stash(l, 'weapon', l.weapons[side], true); l.weapons[side] = gun; } else l.backpack.push({ kind: 'weapon', ...gun });
+      }
+    }
+    if (this.phase === 'city') this.fight = this.rebuildCity(); // also for the town copy your rival sees during a boss fight
+    if (boss || this.phase === 'arena') {
+      const fight = boss || this.fight, f = boss ? boss.me : this.fight.f[i], side = ['armR', 'armL'].find(s => f.l.weapons[s]?.type === 'ak47');
+      if (f.bow) fight.setBow(f, false);
+      fight.refresh(f);
+      if (m.give === 'ak47' && side && f.arms[side]) f.active = side;
+      if (boss) boss.sent = null;
+    }
+    return true;
+  }
+
   arena() {
+    for (const p of this.players) { p.job = null; p.l.job = null; p.session = null; }
     this.phase = 'arena'; this.fight = new Fight(this.players.map(p => p.l), { combat: true });
     this.players.forEach((p, i) => { if (p.l.potions.rage) { p.l.potions.rage--; this.fight.f[i].rage = true; } if (p.l.potions.speed) { p.l.potions.speed--; this.fight.f[i].speedy = true; } });
     this.sync();
@@ -297,7 +440,7 @@ export class Match {
   end(w) {
     this.players[w].l.score++; this.result = w; this.fight.done = true;
     for (const { l } of this.players) if (l.devil) { l.devil = false; l.cursed = (l.cursed || 0) + 1; } // the devil collects
-    this.phase = 'result'; this.timer = 4;
+    this.phase = 'result'; this.timer = 6;
     this.players.forEach((p, i) => {
       p.l.money += RULES.income + (i === w ? RULES.winBonus : 0);
     });
@@ -307,6 +450,13 @@ export class Match {
 
   message(p, m) {
     const i = this.players.indexOf(p), boss = this.bosses[i];
+    if (m.t === 'god') { if (this.fight && !this.paused() && this.cheat(p, i, m)) this.sync(); return; }
+    if (m.t === 'ready') { // start the fight early: only when both say so
+      if (this.phase !== 'city' || this.paused()) return;
+      this.ready[i] = !this.ready[i];
+      if (this.ready.every(Boolean) && !this.boss) return this.arena();
+      return this.sync();
+    }
     if (boss) { // while facing a boss, the town is on hold for you
       if (boss instanceof MountainFight) {
         if (m.t === 'climb') return boss.climbKey(String(m.k));
@@ -327,7 +477,8 @@ export class Match {
     else if (m.t === 'street') { if (this.phase === 'city' && !this.paused()) this.walkStreet(i, !!m.to); }
     else if (m.t === 'quest') { if (this.fight && this.questStep(p, i, String(m.a), m.id | 0)) this.sync(); }
     else if (['dash', 'hotbar', 'summon', 'kick', 'getup', 'roots', 'drink'].includes(m.t)) this.battleMessage(i, m);
-    else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i]) {
+    else if (m.t === 'job') { if (this.fight && this.work(p, i, m.id === null ? null : String(m.id))) this.sync(); }
+    else if (m.t === 'inside' && this.phase === 'city' && this.fight.f[i] && !p.job) {
       const f = this.fight.f[i], shop = SHOPS.find(s => s.id === m.shop);
       f.inside = shop ? m.shop : null;
       // With lag you may have run a bit past the door when you pressed E: put you back at it, or buying would fail.
@@ -349,6 +500,8 @@ export class Match {
     else if (m.t === 'equip' && this.phase === 'city') { if (this.equip(p, m.index | 0, m.side === 'R' ? 'R' : 'L')) this.sync(); }
     else if (m.t === 'unequip' && this.phase === 'city') { if (this.unequip(p, String(m.slot))) this.sync(); }
     else if (m.t === 'handswap' && this.phase === 'city') { if (this.swapHands(p)) this.sync(); }
+    else if (m.t === 'drag' && this.phase === 'city') { if (this.drag(p, String(m.from), String(m.to))) this.sync(); }
+    else if (m.t === 'upgrade' && this.phase === 'city') { if (this.upgrade(i, String(m.where))) this.sync(); }
     else if (m.t === 'bow') this.fight?.toggleBow(i);
     else if (m.t === 'godquest') { if (this.fight && this.godStep(p, i, String(m.a))) this.sync(); }
     else if (m.t === 'knight') { if (this.fight && this.challenge(p, i)) this.sync(); }
@@ -398,7 +551,8 @@ export class Match {
     const arm = 'arm' + side, leg = 'leg' + side;
     if (own(STOCK, shop)) {
       if (!Object.values(STOCK[shop]).flat().includes(item)) return false;
-      if (item === 'bow') { if (p.bow || !pay(BOW.price)) return false; p.bow = true; p.arrows += BOW.arrows; }
+      if (own(SETS, item)) { if (!this.buySet(i, item)) return false; }
+      else if (item === 'bow') { if (p.bow || p.pocket?.kind === 'bow' || !pay(BOW.price)) return false; p.bowLv = 0; p.bow = true; p.arrows += BOW.arrows; }
       else if (item === 'arrows') { if (!pay(ARROWS.price)) return false; p.arrows += ARROWS.count; }
       else if (own(POTIONS, item)) { if (!pay(POTIONS[item].price)) return false; if (item === 'mana') p.mana += 10; else p.potions[item]++; }
       else if (own(ARMOR, item)) {
@@ -424,9 +578,10 @@ export class Match {
     const p = this.players[i].l, f = this.fight.f[i], x = f.root.getPosition().x * 50;
     const near = SHOPS.find(s => Object.hasOwn(STOCK, s.id) && Math.abs(x - s.x) <= 125 && Object.values(STOCK[s.id]).flat().includes(item));
     if (!near) return false;
-    if (item === 'bow') { if (!p.bow) return false; p.bow = false; p.money += Math.floor(BOW.price / 2); }
+    if (Object.hasOwn(SETS, item)) { if (!this.sellSet(i, item)) return false; }
+    else if (item === 'bow') { if (!p.bow) return false; p.bow = false; p.money += Math.floor(BOW.price / 2); }
     else if (p.weapons['arm' + side]?.type === item) {
-      const w = p.weapons['arm' + side]; p.money += Math.floor(WEAPONS[item].price / 2 * w.dur / WEAPONS[item].durability); p.weapons['arm' + side] = null;
+      const w = p.weapons['arm' + side]; p.money += Math.floor(WEAPONS[item].price / 2 * w.dur / maxDur(item, w.lv)); p.weapons['arm' + side] = null;
     } else {
       const key = Object.hasOwn(ARMOR, item) && ARMOR_KEY(item, side);
       const a = key && p.armor[key]; if (!a || a.type !== item) return false;
@@ -436,7 +591,7 @@ export class Match {
   }
   rebuildCity() { // apply new gear immediately, keeping positions
     const old = this.fight, next = new Fight(this.players.map(p => p.l), { combat: false });
-    next.f.forEach((f, i) => { next.moveTo(f, old.f[i].root.getPosition()); f.keys = old.f[i].keys; f.aim = old.f[i].aim; f.inside = old.f[i].inside; if (f.arms[old.f[i].active]) f.active = old.f[i].active; if (old.f[i].bow && f.l.bow) next.setBow(f, true); });
+    next.f.forEach((f, i) => { next.moveTo(f, old.f[i].root.getPosition()); f.keys = old.f[i].keys; f.aim = old.f[i].aim; f.inside = old.f[i].inside; f.job = old.f[i].job; if (f.arms[old.f[i].active]) f.active = old.f[i].active; if (old.f[i].bow && f.l.bow) next.setBow(f, true); });
     return next;
   }
 
@@ -456,8 +611,15 @@ export class Match {
     });
     if (this.phase === 'result') { this.fight.step(); if ((this.timer -= dt) <= 0) this.city(); }
     else {
+      this.players.forEach((p, i) => { if (p.job) { const f = this.fight.f[i]; f.keys = {}; f.fire = false; } });
       this.fight.step();
       if (this.phase === 'city') {
+        this.players.forEach((p, i) => {
+          if (p.job && (p.job.left -= dt) <= 0) { // pay day
+            p.l.money += JOBS[p.job.id].pay; p.jobDone = p.job.id; this.stopWork(p, this.fight.f[i]);
+            this.send(p, { t: 'paid', id: p.jobDone }); this.sync();
+          }
+        });
         this.players.forEach((p, i) => {
           if (!p.session) return;
           if (this.fight.f[i].inside !== 'train') p.session = null; // walked out mid-rep
@@ -470,7 +632,7 @@ export class Match {
             this.sync();
           }
         });
-        const away = this.boss; // the town clock waits for boss fights
+        const away = this.boss; // during boss fights the town clock runs at a quarter speed
         this.bosses.forEach((boss, i) => {
           if (!boss) return;
           boss.step();
@@ -478,11 +640,12 @@ export class Match {
             this.stream(this.players[i], { t: 'boss', kind: fightKind(boss), ...boss.state() }, boss.events.splice(0));
           if (boss.over) this.endBoss(i);
         });
-        if (!away) { this.timer -= dt; if (this.timer <= 0) return this.arena(); } }
+        this.timer -= away ? dt * 0.25 : dt;
+        if (this.timer <= 0) { this.horn(); return this.arena(); } }
       else { const w = this.fight.winner(); if (w !== null) return this.end(w); }
     }
     const ev = this.fight.events.splice(0);
-    if (this.tick % 2 === 0 || ev.length) { const snap = { t: 'snap', f: this.fight.snapshot(), db: this.fight.debrisList(), sk: this.fight.minionList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50 + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : 0]), rt: this.fight.roots.length ? this.fight.roots.map(r => [Math.round(r.x), Math.round(r.z), r.dir]) : undefined };
+    if (this.tick % 2 === 0 || ev.length) { const snap = { t: 'snap', f: this.fight.snapshot(), db: this.fight.debrisList(), sk: this.fight.minionList(), ar: this.fight.arrows.map(a => [Math.round(a.x * 50), Math.round(a.y * 50 + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : a.bullet ? 3 : 0]), rt: this.fight.roots.length ? this.fight.roots.map(r => [Math.round(r.x), Math.round(r.z), r.dir]) : undefined };
       for (const p of this.players) this.stream(p, snap, ev); }
     if (this.tick % 30 === 0 || ev.some(e => e.s !== 'drink')) this.sync();
   }

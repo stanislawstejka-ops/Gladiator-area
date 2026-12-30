@@ -17,8 +17,25 @@ Click "Create room" in one, then open the same address (with ?room=CODE) in the 
 Free Render services sleep when idle, so the first visit can be slow. Rooms are kept in memory and are lost if the server restarts.
 
 ## Controls
-A/D move, Shift run, Space jump, W/S move up and down in the arena, C crouch, right mouse button kicks, mouse moves the active arm, X switches arm,
-F takes out the two-handed bow (hold left click to draw, release to shoot), left click casts when holding a staff, E walks into a building (walk to the keeper and press E to trade; training is free: pick an exercise and click (or press Space) once per repetition) (stand by the building), Q drinks a healing potion.
+The round buttons on the left show your abilities and their keys.
+
+A/D move, Shift run, Space jump, W/S move up and down in the arena, C crouch, mouse moves the active arm, right click kicks,
+Q (or double-tap A/D) dash, X switch hand, F bow (hold click, release), H heal, G skeletons, R roots, T god's head,
+1-5 quick equip, 6 the "any item" square, E enter / talk / work, I equipment, Y start the fight early, M music on/off.
+
+## Town jobs
+Press E at the spot and wait: feed the pigs (10 s, 15 gold), wash dishes (15 s, 25 gold), clean toilets (20 s, 35 gold).
+E or Escape stops early, without pay. Numbers are in `JOBS` in `shared/data.js`.
+
+**Your tavern:** put `tavern.png` in `public/override` (small pixel art, one pixel per square, about 80 x 90, transparent
+background). An optional `tavern_in.png` (128 x 81) is used as the room while you wash dishes. Restart the server after adding them.
+
+## Upgrades, armor and the free square
+- The building with your "Want stronger weapon?" sign upgrades weapons and the bow, three levels, +15% damage and +20% durability each.
+- Body armor is sold as whole sets (chest, both shoulders, legs, boots). Helmets are sold alone.
+- Training an arm or the legs gives +15 health per level; sit-ups still give +20.
+- During a boss fight the town clock runs at a quarter speed. If it runs out, the boss fight is broken off with no penalty.
+- The secret code opens the god panel (`GOD_CODE` in `shared/data.js`). Anyone in the game who knows it can use it.
 
 ## Weight, pushing and knockdowns
 - Everything weighs something (WEIGHT in shared/data.js). Heavier = slower and lower jumps. Leg muscle makes you faster overall.
@@ -74,13 +91,13 @@ Sword, hammer, spear, shield, armor, the colosseum, the sand and city ground, an
 - The goblins stand in town between Training and the Sell Shop. Only the first player to accept gets the job.
 - Three crystals are hidden in the Old Street (archway between Training and the Sell Shop). Search the barrels, crates and carts with E. Take the one with the most magic clouds and point it at the door on the third floor, on the right.
 - W / S move up and down in the troll fight, as in the arena.
-- The troll: arm smash (leave the red area, jump the rocks), ground wave (jump), leap (get off the red spot, then hit him). The town clock stops while you fight; your rival keeps playing.
+- The troll: arm smash (leave the red area, jump the rocks), ground wave (jump), leap (get off the red spot, then hit him). The town clock runs at a quarter speed while you fight; your rival keeps playing.
 - Losing costs nothing and the door stays open. A fight lasts 3 minutes at most.
 - Kill him, take the head (E), leave through the left door and talk to the goblins: two goblin blades. Holding one, G summons two skeletons once per battle.
 - All troll and skeleton numbers are in shared/data.js. To use your own skeleton art, add public/override/skeleton.png.
 
 ## The fallen god
-One player per match can take this job. It runs beside the town, like the troll: your town clock stops while you are away.
+One player per match can take this job. It runs beside the town, like the troll: the town clock runs at a quarter speed while you are away.
 
 1. Go through the archway to the Old Street and talk (E) to the old man.
 2. Take the path to the mountains at the far end of that street.

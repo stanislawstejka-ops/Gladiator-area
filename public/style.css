@@ -1,11 +1,11 @@
 *{box-sizing:border-box}
 body{margin:0;background:#272736;color:#f4e3c1;font:14px/1.3 "Courier New",monospace;font-weight:700;display:flex;flex-direction:column;align-items:center}
-#hud{width:min(100vw,calc((100vh - 170px)*16/9),1280px);display:grid;grid-template-columns:1fr auto 1fr;gap:8px;min-height:128px;padding:4px}
+#hud{width:min(100vw,calc((100vh - 196px)*16/9),1280px);display:grid;grid-template-columns:1fr auto 1fr;gap:8px;min-height:128px;padding:4px}
 #hud .p{background:#43434f;border:3px solid #15151f;padding:6px;font-size:12px}
 #hud .mid{text-align:center;font-size:22px;min-width:150px}
 .bar{height:10px;background:#15151f;margin:3px 0}.bar i{display:block;height:100%;background:#ea5648}
 .parts span{display:inline-block;margin-right:8px}
-#stage{position:relative;width:min(100vw,calc((100vh - 170px)*16/9),1280px)}
+#stage{position:relative;width:min(100vw,calc((100vh - 196px)*16/9),1280px)}
 canvas{width:100%;display:block;cursor:crosshair}
 .panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#43434f;border:4px solid #15151f;padding:12px;text-align:center;max-height:96%;overflow:auto;min-width:320px}
 [hidden]{display:none!important}
@@ -15,7 +15,6 @@ input{background:#f4e3c1;width:110px;text-transform:uppercase}
 button:disabled{opacity:.45;cursor:default}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left}
 #shop img{width:256px;image-rendering:pixelated}
-#help{opacity:.7;margin:4px}
 #shop{width:min(94%,640px)}
 .row{margin:2px 0}
 .row span:last-child{white-space:nowrap}
@@ -54,8 +53,8 @@ button.ex span,#rep span{position:relative;text-shadow:1px 1px #15151f}
 .bag h2{margin:0 0 4px}
 .gear{display:flex;gap:10px;justify-content:center;align-items:center}
 #doll{width:30%;max-width:170px;background:#272736;border:3px solid #15151f;cursor:default}
-.squares{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;flex:1}
-.sq{background:#272736;border:3px solid #15151f;padding:3px;display:flex;flex-direction:column;align-items:center;min-height:96px;font-size:10px;line-height:1.1}
+.squares{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;flex:1}
+.sq{background:#272736;border:3px solid #15151f;padding:3px;display:flex;flex-direction:column;align-items:center;min-height:78px;font-size:10px;line-height:1.1}
 .sq.full{border-color:#f4a65e}
 .sq>div{display:flex;gap:2px;justify-content:center;align-items:center;min-height:52px}
 .sq button{position:relative;background:none;border:0;padding:0;margin:0}
@@ -79,3 +78,31 @@ button.ex span,#rep span{position:relative;text-shadow:1px 1px #15151f}
 .limb.good b{color:#8fde5d}.limb.hurt b{color:#f2c14e}.limb.low b,.limb.lost b{color:#ea5648}
 .limb.hurt .ico{filter:hue-rotate(-55deg) saturate(1.5)}.limb.low .ico{filter:hue-rotate(-95deg) saturate(2) brightness(.95)}.limb.lost .ico{filter:grayscale(1);opacity:.3}
 b.struggle{color:#f2c14e}b.cant{color:#ea5648}
+/* equipment: the free square, dragging, upgrade level */
+.sq.any{border-style:dashed;border-color:#8fded0}
+.sq.over,.pack.over{outline:3px solid #ffe03a;outline-offset:-3px}
+[data-drag]{cursor:grab}
+.sq em,.chips em{position:absolute;left:0;top:0;background:#3ca370;color:#fff;font-style:normal;font-size:10px;padding:0 2px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:4px 0}
+.chips button{position:relative;background:#272736;padding:2px;margin:0}#shop .chips img{width:28px;height:28px;object-fit:contain}
+.chips i{position:absolute;right:0;bottom:0;background:#15151f;color:#f4e3c1;font-style:normal;font-size:9px;padding:0 2px}
+.pack{min-height:30px}
+b.up{color:#8fde5d}
+/* round controller buttons */
+#abilities{position:absolute;left:8px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px}
+#abilities button{position:relative;width:clamp(28px,4.4vw,44px);aspect-ratio:1;margin:0;padding:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a4a60,#1c1c28 70%);border:3px solid #0d0d15;box-shadow:0 0 0 2px rgba(244,227,193,.25),0 3px 6px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;opacity:.93}
+#abilities button:active{transform:scale(.92)}
+#abilities img,#abilities svg{width:62%;height:62%;object-fit:contain;image-rendering:pixelated;pointer-events:none}
+#abilities b,#abilities i{position:absolute;font-style:normal;font-size:10px;line-height:1;background:#0d0d15;color:#f4e3c1;border-radius:6px;padding:2px 3px;pointer-events:none}
+#abilities b{right:-5px;bottom:-3px;color:#ffe03a}#abilities i{right:-4px;top:-3px}
+#ready{position:absolute;right:8px;top:8px;margin:0;font-size:12px}
+#ready.on{background:#3ca370;color:#fff}#ready.asked{background:#ffe03a;animation:pulse .7s infinite alternate}
+@keyframes pulse{to{transform:scale(1.06)}}
+#banner{position:absolute;left:0;right:0;top:0;text-align:center;pointer-events:none;padding:6px 0 10px;background:linear-gradient(rgba(10,6,16,.85),rgba(10,6,16,.55) 75%,transparent);animation:drop .45s cubic-bezier(.2,1.6,.4,1);z-index:3}
+#banner h1{margin:0;font-size:clamp(44px,10vw,110px);letter-spacing:6px;text-shadow:4px 4px 0 #15151f,-3px -3px 0 #15151f,3px -3px 0 #15151f,-3px 3px 0 #15151f}
+#banner.won h1{color:#ffe03a}#banner.lost h1{color:#ea5648}
+#banner p{margin:0;font-size:clamp(13px,2vw,20px)}
+@keyframes drop{from{transform:translateY(-100%)}}
+#god{z-index:4}#god input{width:120px;text-transform:none}#god div{margin:4px}
+/* a whole set has more to say and two buttons */
+#shop .card.set{font-size:.92em;gap:.3cqw}#shop .card.set button.img{width:48%}

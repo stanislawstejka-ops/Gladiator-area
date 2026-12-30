@@ -29,7 +29,7 @@ say(p, 'enter'); assert.ok(!m.boss, 'the door is still locked');
 say(p, 'unlock'); say(p, 'enter'); assert.ok(m.boss);
 
 const clock = m.timer, money = p.l.money; run(200);
-assert.equal(m.timer, clock, 'the town clock waits');
+assert.ok(Math.abs(clock - m.timer - 200 / 60 * 0.25) < 0.05, 'the town clock runs at a quarter speed');
 assert.ok(sent.some(([i, x]) => i === 0 && x.t === 'boss' && x.l), 'the fighter is told about the fight');
 assert.ok(!sent.some(([i, x]) => i === 1 && x.t === 'boss'), 'the rival is not');
 m.boss.me.hp = 0; m.boss.me.dead = true; run(200);

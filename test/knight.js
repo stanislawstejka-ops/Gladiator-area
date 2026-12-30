@@ -64,7 +64,7 @@ assert.ok(!p.l.heart);
 run(2); assert.equal(m.phase, 'arena');
 b.hp = 0; b.dead = true; run(2); assert.equal(m.phase, 'result');
 assert.equal(p.l.cursed, 1);
-run(60 * 5); assert.equal(m.phase, 'city'); assert.equal(m.fight.f[0].maxHp, Math.round(200 * (1 - DEVIL.loss)));
+run(60 * 7); assert.equal(m.phase, 'city'); assert.equal(m.fight.f[0].maxHp, Math.round(200 * (1 - DEVIL.loss)));
 // saying nothing = staying dead
 p.l.heart = true; m.arena(); m.fight.f[0].hp = 0; m.fight.f[0].dead = true; run(60 * DEVIL.window + 5); assert.equal(m.phase, 'result'); assert.ok(p.l.heart, 'kept for later');
 assert.ok(WEAPONS.gold_spear.damage > WEAPONS.spear.damage * 2);
