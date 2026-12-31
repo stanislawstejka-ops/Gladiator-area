@@ -1,5 +1,5 @@
 // The goblins' quest: the goblins and their talk, the crystals and the door in the cave, the troll, and skeletons.
-import { WORLD, LANE, GOBLINS, DOOR, TROLL, STREET, OLD_GOD, MOUNTAIN_PATH } from '/shared/data.js';
+import { WORLD, LANE, GOBLINS, DOOR, TROLL, STREET, OLD_GOD, MOUNTAIN_PATH, ALLEY, MASTER, SHOPS } from '/shared/data.js';
 import { drawTown, drawRow } from './town.js';
 import { art } from './render.js';
 
@@ -31,7 +31,27 @@ function arch(ctx, x, label) {
   ctx.fillStyle = '#5a3f36'; ctx.fillRect(x - 58, G - 228, 116, 26);
   text(ctx, label, x, G - 210, '#f4e3c1', 16);
 }
-export const drawArch = ctx => arch(ctx, STREET.arch, 'Old Street');
+export const drawArch = ctx => { arch(ctx, STREET.arch, 'Old Street'); arch(ctx, ALLEY.arch, 'Tavern Lane'); };
+// the second side street: tavern, pigs, toilet, the old master's hut and the Infinity cave
+export function drawAlley(ctx, cam) { // drawn in screen coordinates
+  drawTown(ctx, cam - ALLEY.x0 + 600);
+  ctx.imageSmoothingEnabled = false;
+  ctx.save(); ctx.translate(-cam, 0);
+  arch(ctx, ALLEY.x0 + 100, 'Back to town');
+  const box = (c, a, b, w, h) => { ctx.fillStyle = c; ctx.fillRect(MASTER.x + a, G + b, w, h); };
+  for (const x of [-80, 72]) box('#5a3f36', x, -130, 9, 130); // the old master's hut
+  box('#43343f', -71, -110, 143, 110); box('#8b3f5c', -96, -148, 192, 20); box('#8b3f5c', -68, -164, 136, 18); box('#f2c14e', -50, -96, 12, 16);
+  const cave = SHOPS.find(s => s.id === 'deep'), im = art(cave.sprite), [w, h] = size(im, cave.scale);
+  ctx.drawImage(im, cave.bx - w / 2, G + 2 - h, w, h);
+  ctx.fillStyle = '#272736'; ctx.fillRect(cave.x - 78, 244, 156, 26); text(ctx, cave.name, cave.x, 262);
+  ctx.restore();
+}
+export function drawMaster(ctx, t, ready) { // drawn in town coordinates
+  const s = art('oldman'), [w, h] = size(s, 2.2), bob = Math.round(Math.sin(t / 620) * 2);
+  ctx.drawImage(s, MASTER.x - w / 2, G - h + bob, w, h - bob);
+  text(ctx, 'Old master', MASTER.x, G - 178, '#66ffe3', 16);
+  if (ready) text(ctx, '!', MASTER.x, G - 202 + Math.sin(t / 150) * 4, '#ffe03a', 34);
+}
 // things a crystal can hide in
 const PROPS = ['barrel', 'crates', 'hay', 'well', 'cart', 'sacks', 'barrel'];
 function prop(ctx, kind, x) {
@@ -81,6 +101,8 @@ export const TALK = {
   god_busy: [['old', 'Your rival already gave me his word.']],
   god_wait: [['old', 'The mountain path is at the end of the street. Bring me my power.']],
   god_done: [['old', '...']],
+  master_locked: [['master', 'You want to learn from me? Not yet.'], ['master', 'First give your body everything it can take. Max EVERY exercise at the Training house.'], ['master', 'Then come back, and I will show you that muscle is not power.']],
+  master_hello: [['master', 'So. Every muscle is full, and you think you are strong.'], ['master', 'Muscle is not power. Sit. I will teach you to hold your mana, and to gain it.']],
   god_lie: [['godg', 'AT LAST! My power. All of it.'], ['you', 'Good. Now, about my 2000 coins...'], ['godg', 'Coins? HA! I lied, little gladiator.'],
     ['godg', 'Crawl home with nothing... or try to take my head. Choose.']],
 };
@@ -92,9 +114,9 @@ export function drawDialog(ctx, d) {
   ctx.drawImage(art('dialog'), 30, 320, 900, 205);
   const them = who !== 'you';
   if (who === 'goblin') draw(ctx, 'gob_talk' + mouth, 60, 196, 6);
-  else if (them) draw(ctx, (who === 'old' ? 'oldman_talk' : 'god_talk') + mouth, 80, 200, 6);
+  else if (them) draw(ctx, (who === 'godg' ? 'god_talk' : 'oldman_talk') + mouth, 80, 200, 6);
   else draw(ctx, 'face' + mouth, 790, 200, 6);
-  text(ctx, { goblin: 'Goblin', old: 'Old man', godg: 'The god', you: 'You' }[who], them ? 170 : 800, 372, who === 'goblin' ? '#8fde5d' : them ? '#66ffe3' : '#f4a65e', 18);
+  text(ctx, { goblin: 'Goblin', master: 'Old master', old: 'Old man', godg: 'The god', you: 'You' }[who], them ? 170 : 800, 372, who === 'goblin' ? '#8fde5d' : them ? '#66ffe3' : '#f4a65e', 18);
   const words = line.slice(0, n).split(' '), rows = [''];
   for (const w of words) { if ((rows.at(-1) + w).length > 46) rows.push(''); rows[rows.length - 1] += w + ' '; }
   rows.forEach((r, k) => text(ctx, r.trim(), 480, 398 + k * 27, '#f4e3c1', 19));

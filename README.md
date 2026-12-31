@@ -23,16 +23,29 @@ A/D move, Shift run, Space jump, W/S move up and down in the arena, C crouch, mo
 Q (or double-tap A/D) dash, X switch hand, F bow (hold click, release), H heal, G skeletons, R roots, T god's head,
 1-5 quick equip, 6 the "any item" square, E enter / talk / work, I equipment, Y start the fight early, M music on/off.
 
-## Town jobs
-Press E at the spot and wait: feed the pigs (10 s, 15 gold), wash dishes (15 s, 25 gold), clean toilets (20 s, 35 gold).
-E or Escape stops early, without pay. Numbers are in `JOBS` in `shared/data.js`.
+## Tavern Lane
+The archway near the left end of town leads to Tavern Lane: your tavern, the pig pen, the toilet, the old master and the Infinity cave.
 
-**Your tavern:** put `tavern.png` in `public/override` (small pixel art, one pixel per square, about 80 x 90, transparent
-background). An optional `tavern_in.png` (128 x 81) is used as the room while you wash dishes. Restart the server after adding them.
+**Town jobs** (press E at the spot; E or Escape stops without pay):
+- **Wash dishes** in your tavern: 15 s, 25 gold.
+- **Feed the pigs**: open the recipe book, find the meal the pigs want and drop things into the pot in that order, then serve.
+  Right meal: 30 gold. Wrong meal: the pig mafia attacks. Pigs jump on you. The boss shoots, gets tired and sleeps: hit him then. Winning pays 15 gold.
+- **Clean the toilet**: move your hand with the mouse, rub the sponge on the soap, then scrub every dirty spot. 35 gold.
+
+**The old master** takes you only after every training stat is maxed. Press Space or click when the ring is inside the green circle.
+5 breaths make one level (5 levels): the staff fires more often, +6 magic, and mana comes back during fights.
+From level 1 training has no limit, and extra muscle adds no weight.
+An arm trained to level 4 or more sends shock waves when you punch with a fist (they don't affect the knight or the golems).
+
+**Infinity cave:** walk any way with W A S D, mine with Space or click. Red ore from depth 9, pink from 18, blue from 30.
+Orcs, goblins, trolls and pig riders jump out after you mine (also in the old cave, less often).
+If you lose, you lose half of your ores (rounded up).
+
+Numbers: `JOBS`, `RECIPES`, `SCRUB`, `MASTER`, `SHOCK`, `AMBUSH`, `FOE`, `PACKS` in `shared/data.js`.
 
 ## Upgrades, armor and the free square
 - The building with your "Want stronger weapon?" sign upgrades weapons and the bow, three levels, +15% damage and +20% durability each.
-- Body armor is sold as whole sets (chest, both shoulders, legs, boots). Helmets are sold alone.
+- Armor is bought piece by piece. Parts that belong together (both shoulders, both greaves, both boots) come as one pair.
 - Training an arm or the legs gives +15 health per level; sit-ups still give +20.
 - During a boss fight the town clock runs at a quarter speed. If it runs out, the boss fight is broken off with no penalty.
 - The secret code opens the god panel (`GOD_CODE` in `shared/data.js`). Anyone in the game who knows it can use it.
@@ -62,7 +75,7 @@ I opens it in town: take off, wear and swap weapons and armor; things you replac
 - A player disconnected for 30 s forfeits.
 
 ## Cave and ores
-The cave is at the right end of town, next to the Sell Shop. Inside you hold a pickaxe: click an ore near you (or press Space). Ores sit on the floor, walls and ceiling. The cave has 5 levels going down: stand at a ladder and press S to climb down, W to climb up. The deeper you go, the better the ores. New ores appear each town visit. Diamond armor costs coins plus blue ore (chest 3, legs 2, boots 1, shoulder 1). Ore prices are in ORES in shared/data.js.
+The old cave is at the right end of town, next to the Sell Shop. Inside you hold a pickaxe: click an ore near you (or press Space). Ores sit on the floor, walls and ceiling. The cave has 5 levels going down: stand at a ladder and press S to climb down, W to climb up. The deeper you go, the better the ores. New ores appear each town visit. Diamond armor costs coins plus blue ore (chest 3, legs 2, boots 1, shoulder 1). Ore prices are in ORES in shared/data.js.
 
 ## Adding art
 All sprites are in one image, public/sheet.png; public/sheet.json says where each one is.

@@ -1,4 +1,4 @@
-import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, armStrength, lifting, liftSpeed, dragged, KNIGHT, SHRINE, cursed, SETS, setOffer, UPGRADE, upBoost, maxDur, upgradePrice, lvName, JOBS, GOD_CODE, partMax, maxHealth } from '/shared/data.js';
+import { WORLD, CITY, REP_TIME, REPS, canTrain, BOW, ARROWS, STOCK, offer, trainCap, repsFor, maxedOut, ALLEY, ALLEY_EXIT, MASTER, BOUNDS, streetOf, ARMOR_KEY, SHOPS, WEAPONS, ARMOR, BODY, PARTS, PART_NAMES, POTIONS, TRAIN, ORES, MINE_TIME, weightOf, itemWeight, LANE, WITCH, ROT, BACKPACK, MEND_PRICE, LIMBS, isCentaur, rootArm, horseAt, horseSpeed, CAVE, CAVE_LEVELS, GOBLINS, DOOR, CRYSTAL_CLOUDS, STREET, STREET_EXIT, OLD_GOD, MOUNTAIN_PATH, armStrength, lifting, liftSpeed, dragged, KNIGHT, SHRINE, cursed, UPGRADE, upBoost, maxDur, upgradePrice, lvName, JOBS, GOD_CODE, partMax, maxHealth } from '/shared/data.js';
 import * as J from './jobs.js';
 import * as M from './mountain.js';
 import * as K from './knight.js';
@@ -7,6 +7,9 @@ import { load, drawScene, drawFighter, drawDebris, drawShot, drawInterior, drawE
 import { url } from './sprites.js';
 import { play, unlock, setMood, fanfare, toggleMusic, isMuted } from './audio.js';
 import { RITUAL } from './creatures.js';
+import * as F from './foes.js';
+import * as G from './minigames.js';
+import * as D from './deepcave.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('c'), ctx = canvas.getContext('2d');
@@ -33,9 +36,11 @@ function connect(join) {
       $('menu').innerHTML = `<h2>Room ${code}</h2><p>Send this code (or this page's link) to your rival.</p><p>Waiting for player 2…</p>`;
       history.replaceState(null, '', '?room=' + code); }
     else if (m.t === 'error') { $('msg').textContent = m.msg; code = ''; ws.onclose = null; ws.close(); }
-    else if (m.t === 'state') { announce(m); if (state?.phase !== m.phase) { snaps = []; shop = null; door = null; training = null; ritual = null; bag = false; boss = null; dialog = null; if (m.phase !== 'city') searched.clear(); drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); } const job = m.players[you]?.job; if (job && job.n !== state?.players[you]?.job?.n) { jobStart = performance.now(); shop = null; bag = false; }
+    else if (m.t === 'state') { announce(m); if (state?.phase !== m.phase) { snaps = []; shop = null; door = null; training = null; ritual = null; bag = false; boss = null; dialog = null; if (m.phase !== 'city') searched.clear(); drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); } const job = m.players[you]?.job; if (job && job.n !== state?.players[you]?.job?.n) { jobStart = performance.now(); shop = null; bag = false; mini = {}; }
       state = m; setMood(m.phase === 'city' || m.phase === 'lobby' ? 'town' : 'battle'); if (m.phase === 'city') townStart = performance.now() - m.age * 1000; ui(); }
     else if (m.t === 'cave') cave = m.levels;
+    else if (m.t === 'deep') deep = D.newDeep(m);
+    else if (m.t === 'rock') { if (deep) D.hitRock(deep, m); }
     else if (m.t === 'paid') { toast = { text: `${JOBS[m.id].name}: done! +${JOBS[m.id].pay} gold`, at: performance.now() }; play('coin'); }
     else if (m.t === 'spin') { spin = { result: m.result, at: performance.now() }; play('cast'); setTimeout(() => play(m.result === 'nothing' ? 'wood' : 'metal'), K.SPIN.roll); }
     else if (m.t === 'boss') {
@@ -43,19 +48,21 @@ function connect(join) {
       if (first) { boss = { snaps: [], l: m.l, kind: m.kind }; dialog = null; flying = null; told = false; for (const k in keys) keys[k] = false; shop = null; bag = false; drops = []; stains.getContext('2d').clearRect(0, 0, WORLD.w, WORLD.h); }
       if (m.l) boss.l = m.l;
       boss.snaps.push({ ...m, at: stamp(m.k) }); if (boss.snaps.length > 20) boss.snaps.shift();
-      if (first) ui();
+      if (first) { boss.since = performance.now(); ui(); if (m.kind === 'pig') { mini = {}; toast = { text: 'The pigs hate it! Here comes the mafia.', at: performance.now() }; } }
       for (const e of m.ev) { play(e.s); if (e.s === 'quake') quake = performance.now(); if (e.d) fx.push({ ...e, at: performance.now() }); if (e.blood) bleed(e.x, e.y, 4 + e.d / 3, 4, 0); }
     }
     else if (m.t === 'bossend') {
-      boss = null; door = null; shop = null; leaving = performance.now(); for (const k in keys) keys[k] = false;
+      boss = null; shop = null; for (const k in keys) keys[k] = false;
+      if (!m.back) { door = null; leaving = performance.now(); } // after an ambush you stand where you were mining
       dialog = null;
-      const text = m.horn ? 'The arena horn! Your boss fight is broken off. Nothing is lost.' : m.kind === 'knight' ? (m.won ? "The knight's lance is yours! Press I to see it." : 'The knight threw you down. Challenge him again any time.')
+      const text = m.horn ? 'The arena horn! Your fight is broken off. Nothing is lost.' : m.kind === 'pig' ? (m.won ? 'The mafia is beaten: +15 gold from their wallets.' : 'The pig mafia threw you out. Cook it right next time!')
+        : m.kind === 'ambush' ? (m.won ? 'They are gone. Back to work.' : `They knocked you out and took ${m.lostOres} of your ores.`) : m.kind === 'knight' ? (m.won ? "The knight's lance is yours! Press I to see it." : 'The knight threw you down. Challenge him again any time.')
         : m.kind === 'troll' ? (m.won ? 'You have the troll head! Take it to the goblins.' : 'The troll threw you out. The door stays open: try again.')
         : m.won ? "You have the god's head! Press T in the arena. Once." : m.left ? 'You walked away with nothing.' : m.god ? 'The god threw you down. He waits in the mountains: take the path.' : 'You were beaten. The path stays open: try again.';
       toast = { text, at: performance.now() };
     }
     else if (m.t === 'snap') {
-      snaps.push({ at: stamp(m.k), f: m.f, ar: m.ar, db: m.db, rt: m.rt, sk: m.sk }); if (snaps.length > 20) snaps.shift();
+      snaps.push({ at: stamp(m.k), sw: m.sw, f: m.f, ar: m.ar, db: m.db, rt: m.rt, sk: m.sk }); if (snaps.length > 20) snaps.shift();
       for (const e of m.ev) { play(e.s); fx.push({ ...e, at: performance.now() }); if (e.blood) bleed(e.x, e.y, 4 + e.d / 2, 4, e.z); if (e.s === 'lost') bleed(e.x, e.y, 40, 4, e.z); }
     }
   };
@@ -79,7 +86,22 @@ function sendInput(beat) {
 let boss = null, dialog = null, unlockAt = -1e9, quake = -1e9; const tapped = { KeyA: -1e9, KeyD: -1e9 };
 const free = () => !!boss || (!door && !working());
 const working = () => state?.phase === 'city' && !boss ? state.players[you]?.job : null;
-let jobStart = 0;
+let jobStart = 0, mini = {}, deep = null, mouseMoved = false, lastFrame = 0;
+const inDeep = () => inRoom() && door.shop.id === 'deep' && !!deep;
+const inLesson = () => inRoom() && door.shop.id === 'master';
+function breath() {
+  const l = state.players[you], now = performance.now();
+  if (l.focus >= MASTER.levels || now - (mini.breath?.at ?? -1e9) < 1100) return;
+  mini.breath = { at: now, ok: G.breathGood(now) };
+  if (mini.breath.ok) { send({ t: 'breath' }); play('cast'); } else play('wood');
+}
+function deepSwing(useMouse) {
+  const now = performance.now(), me = snaps.at(-1)?.f[you];
+  if (now - deep.swing < MINE_TIME * 1000 || !me || !toolArm(me.arms)) return;
+  const rock = D.reach(deep, useMouse ? mouse : null);
+  deep.swing = now; deep.aim = rock;
+  if (rock) { if (Math.abs(rock.px - deep.x) > 8) deep.face = Math.sign(rock.px - deep.x); send({ t: 'dig', x: rock.x, y: rock.y }); play('metal'); }
+}
 const nearJob = () => { const me = townAt(); return !!me && !working() ? Object.keys(JOBS).find(id => Math.abs(me.x - JOBS[id].x) < 85) || null : null; }; // your keys move your fighter
 const battling = () => !!boss || state?.phase === 'arena';
 const mine = () => boss ? boss.snaps.at(-1).f[0] : snaps.at(-1)?.f[you];
@@ -110,10 +132,12 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyF') send({ t: 'bow' });
   if (e.code === 'KeyH') send({ t: 'drink' });
   if (e.code === 'KeyR') send({ t: 'roots' });
-  if (e.code === 'KeyI' && state?.phase === 'city' && !ritual && !training && !boss) { bag = !bag; shop = null; ui(); }
+  if (e.code === 'KeyI' && state?.phase === 'city' && !ritual && !training && !boss && !working()) { bag = !bag; shop = null; ui(); }
   if (e.code === 'Escape' && bag) { bag = false; return ui(); }
   if (e.code === 'Space' && training) { e.preventDefault(); doRep(); }
   else if (e.code === 'Space' && !boss && inCave()) { e.preventDefault(); mineSwing(false); }
+  else if (e.code === 'Space' && !boss && inDeep()) { e.preventDefault(); deepSwing(false); }
+  else if (e.code === 'Space' && !boss && inLesson()) { e.preventDefault(); breath(); }
   if (e.code === 'KeyY' && state?.phase === 'city') send({ t: 'ready' });
   if (e.code === 'KeyM') { toggleMusic(); abilities(); }
   if (e.code === 'Digit6' && battling()) send({ t: 'hotbar', n: 6 });
@@ -126,7 +150,7 @@ addEventListener('keydown', e => {
 let pressed = -1e9, prompt = null;
 function interact() {
   pressed = performance.now();
-  if (ritual || performance.now() - unlockAt < Q.UNLOCK.end * 1000 || boss?.kind === 'knight') return;
+  if (ritual || performance.now() - unlockAt < Q.UNLOCK.end * 1000 || ['knight', 'pig', 'ambush'].includes(boss?.kind)) return;
   if (boss?.kind === 'mountain') {
     const { mt, f: [me] } = boss.snaps.at(-1);
     if (mt.phase === 'link' && mt.has) send({ t: 'quest', a: 'climb' });
@@ -139,12 +163,14 @@ function interact() {
     return;
   }
   if (bag) { bag = false; ui(); }
-  else if (working()) send({ t: 'job', id: null });
+  else if (working()) { if (mini.book) mini.book = false; else send({ t: 'job', id: null }); }
   else if (shop?.panel) { shop = null; ui(); }
   else if (training) stopTraining();
   else if (!door && nearShop()) { const s = nearShop(); if (s.panel) { shop = s; ui(); } else enter(s); }
   else if (!door) { if (nearJob()) { if (state.players[you].body.armL || state.players[you].body.armR) send({ t: 'job', id: nearJob() }); else toast = { text: 'You need an arm to work.', at: performance.now() }; }
-    else if (nearGoblins()) talk(); else if (nearKnight()) { send({ t: 'knight' }); leaving = performance.now(); } else if (nearShrine()) { if (!spin || performance.now() - spin.at > 2600) { if (state.players[you].money >= SHRINE.price) send({ t: 'spin' }); else toast = { text: `A spin costs ${SHRINE.price} gold.`, at: performance.now() }; } } else if (nearOld()) talkOld(); else if (nearPath()) { send({ t: 'godquest', a: 'go' }); leaving = performance.now(); } else if (searchSpot()) return; else if (nearArch() !== null) { send({ t: 'street', to: nearArch() }); leaving = performance.now(); } else if (nearHorse() !== null) catchIt('horse'); }
+    else if (nearGoblins()) talk(); else if (nearKnight()) { send({ t: 'knight' }); leaving = performance.now(); } else if (nearShrine()) { if (!spin || performance.now() - spin.at > 2600) { if (state.players[you].money >= SHRINE.price) send({ t: 'spin' }); else toast = { text: `A spin costs ${SHRINE.price} gold.`, at: performance.now() }; } } else if (nearOld()) talkOld(); else if (nearPath()) { send({ t: 'godquest', a: 'go' }); leaving = performance.now(); } else if (searchSpot()) return; else if (nearMaster()) visitMaster(); else if (nearArch()) { send({ t: 'street', ...nearArch() }); leaving = performance.now(); } else if (nearHorse() !== null) catchIt('horse'); }
+  else if (door.shop.id === 'deep') { if (deep && D.atExit(deep)) leave(); }
+  else if (door.shop.id === 'master') leave();
   else if (door.shop.id === 'cave') { if (useQuest()) return; if (nearRot()) catchIt('rot'); else if (caveLevel === 0 && !climb && room.x < 150) leave(); }
   else if (shop) { shop = null; ui(); }
   else if (nearGuy()) { shop = door.shop; page = 0; tab = 0; ui(); }
@@ -178,11 +204,15 @@ function button(x, y, size) { prompt = drawButton(ctx, x, y, isDown(), size); }
 addEventListener('keyup', e => { if (MAP[e.code]) { keys[MAP[e.code]] = false; sendInput(); } });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; fire = false; sendInput(); });
 function point(e) { const r = canvas.getBoundingClientRect(); mouse.x = (e.clientX - r.left) * WORLD.w / r.width; mouse.y = (e.clientY - r.top) * WORLD.h / r.height; }
+addEventListener('mousemove', () => mouseMoved = true);
 let lastSent = 0;
 addEventListener('mousemove', e => { point(e); const now = performance.now(); if (free() && now - lastSent > 33 && (state?.phase === 'city' || state?.phase === 'arena')) { lastSent = now; sendInput(); } });
 addEventListener('contextmenu', e => { if (e.target === canvas) e.preventDefault(); }); // right button kicks
 addEventListener('mousedown', e => { if (e.button === 2 && e.target === canvas && battling()) { e.preventDefault(); send({ t: 'kick' }); } });
 addEventListener('pointerdown', e => { unlock(); if (e.target === canvas) point(e); if (e.button !== 0 || e.target !== canvas) return; if (dialog) return nextLine();
+  if (!boss && working()) { const job = state.players[you].job; if (job.id === 'pigs' && G.cookClick(mouse, job, mini, send)) play('wood'); if (job.id !== 'dishes') return; }
+  if (!boss && inLesson() && !(prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r)) return breath();
+  if (!boss && inDeep() && !(prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r)) return deepSwing(true);
   const mt = boss?.kind === 'mountain' && boss.snaps.at(-1).mt;
   if (mt?.phase === 'throw') return throwAt(mouse.x, mouse.y);
   if (mt?.phase === 'choice') { if (mouse.y > 250 && mouse.y < 320) send({ t: 'choice', fight: mouse.x < 480 }); return; } if (prompt && Math.hypot(mouse.x - prompt.x, mouse.y - prompt.y) < prompt.r) return interact(); if (training) doRep(); else if (!boss && inCave()) mineSwing(true); else if (free()) { fire = true; sendInput(); } });
@@ -228,12 +258,20 @@ function nextLine() {
   dialog = null;
 }
 const atDoor = () => !climb && questMine() && caveLevel === DOOR.level && room.x > Q.DOOR_STAND - 180 && ['crystal', 'door', 'open'].includes(quest().stage);
-const inStreet = x => x >= STREET.x0;
-// which way the archway next to you leads: 1 into the Old Street, 0 back, null = none
+// which way the archway next to you leads (to: 1 into a side street, 0 back), null = none
 function nearArch() {
   const me = snaps.at(-1)?.f[you];
   if (state?.phase !== 'city' || door || !me) return null;
-  return Math.abs(me.x - STREET.arch) < 80 ? 1 : Math.abs(me.x - STREET_EXIT) < 80 ? 0 : null;
+  const at = x => Math.abs(me.x - x) < 80;
+  return at(STREET.arch) ? { to: 1, x: STREET.arch } : at(STREET_EXIT) ? { to: 0, x: STREET_EXIT }
+    : at(ALLEY.arch) ? { to: 1, alley: true, x: ALLEY.arch } : at(ALLEY_EXIT) ? { to: 0, alley: true, x: ALLEY_EXIT } : null;
+}
+const nearMaster = () => { const me = townAt(); return !!me && Math.abs(me.x - MASTER.x) < 85; };
+function visitMaster() {
+  const l = state.players[you];
+  if (!maxedOut(l)) return say('master_locked');
+  if (!l.focus && !l.breath && !mini.met) { mini.met = true; return say('master_hello'); }
+  enter({ id: 'master', x: MASTER.x });
 }
 // the hiding places you have already looked into
 let searched = new Set();
@@ -271,17 +309,18 @@ function enter(s) {
   door = { shop: s, at: performance.now(), from: me.x };
   room = { x: 790, dir: -1, t: 0 }; training = null;
   if (s.id === 'cave') { room = { x: 130, dir: 1, t: 0 }; caveLevel = 0; climb = null; camY = 0; cave = null; }
+  if (s.id === 'deep') deep = null;
   for (const k in keys) keys[k] = false; sendInput();
-  send({ t: 'inside', shop: s.id });
+  send(s.id === 'master' ? { t: 'master' } : { t: 'inside', shop: s.id });
 }
 // ---- training: every click is one repetition ----
 function doRep() {
   const l = state.players[you], now = performance.now(), k = training.kind;
-  if (now - training.rep < REP_TIME * 1000 || l.train[k] >= REPS.length) return;
+  if (now - training.rep < REP_TIME * 1000 || l.train[k] >= trainCap(l)) return;
   training.rep = now; send({ t: 'rep', kind: k });
 }
 function stopTraining() { training = null; shop = door.shop; ui(); } // back to the list of exercises
-const bar = (l, k) => l.train[k] >= REPS.length ? { pct: 100, text: 'MAX' } : { pct: 100 * l.reps[k] / REPS[l.train[k]], text: `${l.reps[k]} / ${REPS[l.train[k]]} reps` };
+const bar = (l, k) => l.train[k] >= trainCap(l) ? { pct: 100, text: 'MAX' } : { pct: 100 * l.reps[k] / repsFor(l.train[k]), text: `${l.reps[k]} / ${repsFor(l.train[k])} reps` };
 $('rep').addEventListener('pointerdown', e => { e.preventDefault(); unlock(); if (training) doRep(); });
 $('stop').onclick = () => stopTraining();
 // The big button shows how many repetitions you have actually finished.
@@ -291,13 +330,13 @@ function repHud() {
   const l = state.players[you], k = training.kind, b = bar(l, k);
   if (l.train[k] > training.level) { training.level = l.train[k]; training.up = performance.now(); play('drink'); }
   $('rep').querySelector('i').style.width = b.pct + '%';
-  $('rep').querySelector('span').textContent = l.train[k] >= REPS.length ? 'MAX LEVEL' : `CLICK!  ${b.text}`;
+  $('rep').querySelector('span').textContent = l.train[k] >= trainCap(l) ? 'MAX LEVEL' : `CLICK!  ${b.text}`;
 }
 function leave() { door = null; shop = null; training = null; for (const k in keys) keys[k] = false; leaving = performance.now(); send({ t: 'inside', shop: null }); ui(); }
 // inside a house you appear across the room from the keeper and walk over to talk
 let room = { x: 790, dir: -1, t: 0 }, training = null;
 const EXIT = 830;
-const nearGuy = () => inRoom() && !training && door.shop.id !== 'cave' && Math.abs(room.x - door.shop.talk) < 90;
+const nearGuy = () => inRoom() && !training && !['cave', 'deep', 'master'].includes(door.shop.id) && Math.abs(room.x - door.shop.talk) < 90;
 const inRoom = () => door && performance.now() - door.at > 1100;
 
 // ---- cave: climb down the ladders and swing the pickaxe at any ore within reach ----
@@ -404,32 +443,25 @@ let page = 0, tab = 0, hand = 'R', shopKey = '';
 function ware(id) {
   if (id === 'bow') return { id, name: 'Bow', price: BOW.price, pic: itemIcon('bow'), info: `two hands (F) · ${itemWeight('bow')} kg<br>${BOW.arrows} arrows` };
   if (id === 'arrows') return { id, name: ARROWS.name, price: ARROWS.price, pic: itemIcon('arrow'), info: 'ammo for the bow', nosell: true };
-  if (SETS[id]) {
-    const o = setOffer(state.players[you], id), kg = o.pieces.reduce((n, [, a]) => n + itemWeight(a), 0), pct = slot => Math.round(ARMOR[SETS[id].pieces.find(p => p[0] === slot)[1]].absorb * 100);
-    return { id, name: o.name, price: o.price, ore: o.ore, set: true, pic: itemIcon(id), info: `all pieces, L + R<br>blocks ${pct('chest')}% · ${Math.round(kg)} kg` };
-  }
   if (POTIONS[id]) return { id, ...POTIONS[id], pic: url(POTIONS[id].icon), nosell: true };
-  if (ARMOR[id]) { const a = ARMOR[id]; return { id, ...a, armor: true, pic: itemIcon(id), info: `blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id)} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}` }; }
+  if (ARMOR[id]) { const a = ARMOR[id], o = offer(id); return { id, ...a, ...o, name: a.sided ? a.name + 's' : a.name, armor: true, pic: itemIcon(id), info: `${a.sided ? 'pair, L + R<br>' : ''}blocks ${Math.round(a.absorb * 100)}% · ${itemWeight(id) * o.n} kg<br>dur ${a.durability}${a.magicBoost ? '<br>magic +30%' : ''}` }; }
   const w = WEAPONS[id];
   return { id, name: w.name, price: w.price, pic: itemIcon(id),
     info: w.magic ? `magic ${w.magic}<br>12 charges · str ${w.strength}` : `dmg ${w.damage} · ${Math.round(itemWeight(id))} kg<br>needs str ${w.strength} · dur ${w.durability}` };
 }
 function owned(it, l) {
   if (it.id === 'bow') return l.bow;
-  if (it.set) return SETS[it.id].pieces.some(([k, a]) => l.armor[k]?.type === a);
+  if (it.sided) return ['L', 'R'].some(x => l.armor[ARMOR_KEY(it.id, x)]?.type === it.id);
   if (it.armor) return l.armor[ARMOR_KEY(it.id, hand)]?.type === it.id;
   return l.weapons['arm' + hand]?.type === it.id;
 }
 function whyNot(it, l) {
   if (it.id === 'bow' && (l.bow || l.pocket?.kind === 'bow')) return 'you have it';
-  if (it.set) {
-    const o = setOffer(l, it.id), spare = o.pieces.filter(([k]) => l.armor[k]?.dur > 0 || (k.startsWith('bracers') && (!l.body['arm' + k.slice(-1)] || l.body['arm' + k.slice(-1)] === 'rot'))).length;
-    if (l.backpack.length + spare > BACKPACK) return 'backpack full';
-  }
+  if (it.sided && l.backpack.length + ['L', 'R'].filter(x => l.armor[ARMOR_KEY(it.id, x)]?.dur > 0 || !l.body['arm' + x] || l.body['arm' + x] === 'rot').length > BACKPACK) return 'backpack full';
   if (WEAPONS[it.id] && !l.body['arm' + hand]) return `no ${hand === 'L' ? 'left' : 'right'} arm`;
   if (WEAPONS[it.id] && l.body['arm' + hand] === 'rot') return "a root arm can't hold it";
   if (it.armor && isCentaur(l) && ['greaves', 'boots'].includes(it.slot)) return "centaurs can't wear it";
-  if ((it.armor ? l.armor[ARMOR_KEY(it.id, hand)] : WEAPONS[it.id] && l.weapons['arm' + hand])?.dur > 0 && l.backpack.length >= BACKPACK) return 'backpack full';
+  if (!it.sided && (it.armor ? l.armor[ARMOR_KEY(it.id, hand)] : WEAPONS[it.id] && l.weapons['arm' + hand])?.dur > 0 && l.backpack.length >= BACKPACK) return 'backpack full';
   if ((it.ore || 0) > l.ores.blue) return 'need blue ore';
   return l.money < it.price ? `need ${it.price - l.money} more gold` : '';
 }
@@ -438,7 +470,7 @@ function itemShop(s, l) {
   return `<div class="nav">${shopTabs(s.id)}${coin(l.money)}</div>
     <div class="magma">` + all.slice(page * 3, page * 3 + 3).map((it, n) => `<div class="slot s${n}">` +
       `<img class="icon" src="${it.pic}" alt="${it.name}">` + `</div>
-      <div class="card s${n}${it.set ? ' set' : ''}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
+      <div class="card s${n}"><b>${it.name}</b><small>${it.info}</small>${coin(it.price)}${it.ore ? `<span class="ore"><img src="${url('ore_blue')}" alt="blue ore">${l.ores.blue}/${it.ore}</span>` : ''}
       <button class="img" data-id="${it.id}" data-side="arm${hand}" ${whyNot(it, l) ? 'disabled' : ''}><img src="${url('ui_buy')}" alt="Buy"></button>${whyNot(it, l) ? `<small class="why">${whyNot(it, l)}</small>` : ''}
       ${!it.nosell && owned(it, l) ? `<button class="img" data-sell="${it.id}" data-side="arm${hand}"><img src="${url('ui_sell')}" alt="Sell"></button>` : ''}</div>`).join('') +
     `</div><div class="nav"><button data-page="${(page + pages - 1) % pages}">&lt;</button><button data-hand>Hand: ${hand === 'L' ? 'Left' : 'Right'}</button><small>${page + 1}/${pages}</small><button data-close>Close (E)</button><button data-page="${(page + 1) % pages}">&gt;</button></div>`;
@@ -459,9 +491,9 @@ function upgradeHtml(l) {
 }
 function trainHtml(l) {
   return `<h2>Training (free)</h2>` + Object.entries(TRAIN).map(([k, x]) => {
-    const b = bar(l, k), ok = canTrain(l.body, k) && l.train[k] < REPS.length;
+    const b = bar(l, k), ok = canTrain(l.body, k) && l.train[k] < trainCap(l);
     return `<button class="ex" data-train="${k}" ${ok ? '' : 'disabled'}><i style="width:${b.pct}%"></i>` +
-      `<span><b>${x.name}</b> · level ${l.train[k]}/${REPS.length}<br><small>${x.gain} · ${canTrain(l.body, k) ? b.text : 'limb missing'}</small></span></button>`;
+      `<span><b>${x.name}</b> · level ${l.train[k]}${l.focus ? ' · no limit' : '/' + REPS.length}<br><small>${x.gain} · ${canTrain(l.body, k) ? b.text : 'limb missing'}</small></span></button>`;
   }).join('') + '<button data-close>Close (E)</button>';
 }
 function sellHtml(l) {
@@ -637,11 +669,12 @@ function hud() {
     const health = `<div class="health"><div class="hbar"><i class="empty"></i><i class="full" style="clip-path:inset(0 ${ratio >= 1 ? 0 : ratio <= 0 ? 100 : (100 - (11 + 55 * ratio) / .8).toFixed(1)}% 0 0)"></i><span>${s ? `${hp} / ${max}` : ''}</span></div><div class="limbs">${limbs}</div></div>`;
     const hand = side => { const w = l.weapons[side]; const t = w && w.dur > 0 ? `${lvName(WEAPONS[w.type].name, w.lv)}${w.type === 'ak47' ? '' : ' ' + Math.ceil(w.dur)}${liftNote(l, side, w.type)}` : 'Fist'; return (s?.act === side ? '▶' : '') + (side === 'armL' ? 'L: ' : 'R: ') + t; };
     const armor = Object.entries(l.armor).map(([k, a]) => `${ARMOR[a.type].name}${k.startsWith('bracers') ? ' ' + k.slice(-1) : ''} ${Math.ceil(a.dur)}`).join(', ') || 'none';
-    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · god's head" : ''}${l.heart ? ' · devil heart' : ''}${l.cursed ? ` · cursed -${Math.round(100 - 100 * cursed(l))}%` : ''}
+    return `<div class="p">${i === you ? 'YOU' : 'RIVAL'} <span class="money">${l.money}</span> potions ${l.potions.heal}${l.mana ? ' · magic ' + l.mana : ''}${l.focus ? ' · control ' + l.focus : ''}${l.bow ? ' · arrows ' + l.arrows : ''}${l.godHead ? " · god's head" : ''}${l.heart ? ' · devil heart' : ''}${l.cursed ? ` · cursed -${Math.round(100 - 100 * cursed(l))}%` : ''}
       ${health}<div>${hand('armL')} | ${hand('armR')}<br>Weight ${weightOf(l)} kg · ${s?.bow ? '▶BOW · ' : ''}Armor: ${armor}${Object.values(l.ores).some(n => n) ? '<br>Ores: ' + Object.entries(l.ores).filter(([, n]) => n).map(([k, n]) => `${n} ${ORES[k].name.replace(' ore', '')}`).join(', ') : ''}</div></div>`;
   };
   const slow = who => `${who}<br>${state.time}s (slow ×¼)`;
-  const mid = state.paused ? 'Rival disconnected…' : boss ? slow('BOSS FIGHT') : state.knight?.by === 1 - you ? slow('Rival fights the knight') : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? slow('Rival is in the mountains') : quest().stage === 'fight' ? slow('Rival fights the troll') : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
+  const rivals = state.away === 1 - you && { pig: 'Rival fights the pig mafia', ambush: 'Rival was ambushed' }[state.awayKind];
+  const mid = state.paused ? 'Rival disconnected…' : boss ? slow({ pig: 'PIG MAFIA', ambush: 'AMBUSH' }[boss.kind] || 'BOSS FIGHT') : rivals ? slow(rivals) : state.knight?.by === 1 - you ? slow('Rival fights the knight') : state.away === 1 - you && state.god.owner === 1 - you && quest().stage !== 'fight' ? slow('Rival is in the mountains') : quest().stage === 'fight' ? slow('Rival fights the troll') : state.phase === 'city' ? `City<br>${state.time}s` : state.phase === 'result' ? (state.winner === you ? 'You win the fight!' : 'You lost the fight') : state.phase === 'arena' ? 'FIGHT!' : 'Finished';
   $('hud').innerHTML = card(0) + `<div class="mid">${state.players[0].score} : ${state.players[1].score}<br>${mid}<br><small>Room ${code}</small></div>` + card(1);
 }
 setInterval(() => { hud(); readyButton(); abilities(); if (shop?.panel && nearShop()?.id !== shop.id) { shop = null; ui(); } }, 200);
@@ -873,6 +906,31 @@ function knightFrame(t) {
   K.drawKnightBars(ctx, b.kn, b.left);
   if (me.dead) { ctx.textAlign = 'center'; ctx.fillStyle = '#ea5648'; ctx.font = 'bold 44px monospace'; ctx.fillText('KNOCKED OUT', 480, 230); }
 }
+function packFrame(t) {
+  const list = boss.snaps, b = list.at(-1), l = boss.l, me = sample(list)[0], [pa, pb, k] = between(list);
+  const was = new Map(pa.fo.map(f => [f[0], f])), is = new Map(pb.fo.map(f => [f[0], f]));
+  const foes = b.fo.map(f => {
+    const [id, kind, x, y, z, face, st, ft, hp] = f, a = was.get(id) || f, c = is.get(id) || f;
+    return { id, kind, x: lerp(a[2], c[2], k), y: lerp(a[3], c[3], k), z: lerp(a[4], c[4], k), face, st, t: ft, hp, x0: x, y0: y, z0: z };
+  }).filter(f => f.st !== 'dead' || f.t < 2);
+  const shake = Math.max(0, 1 - (t - quake) / 350) * 9;
+  ctx.save(); ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  F.drawPackPlace(ctx, boss.kind);
+  blood([], []);
+  const things = [...foes.map(f => [f.z, () => F.drawFoe(ctx, f, t)]), [me.z, () => {
+    ctx.fillStyle = 'rgba(10,5,15,0.4)'; ctx.beginPath(); ctx.ellipse(me.x, WORLD.ground + me.z, 26, 6, 0, 0, Math.PI * 2); ctx.fill();
+    fighter(predictArm(me, t), l, you, true); }],
+    ...(b.sk || []).map(s => [s[1], () => Q.drawSkeleton(ctx, s, t)])];
+  for (const [x, z, dir] of b.rt) roots(ctx, x, WORLD.ground + z, dir);
+  for (const [, paint] of things.sort((a, c) => a[0] - c[0])) paint();
+  for (const [x, y, a, kind] of b.ar) drawShot(ctx, x, y, a, kind);
+  F.drawBullets(ctx, b.bl); F.drawShocks(ctx, b.sw, t);
+  ctx.restore();
+  F.drawPackBars(ctx, boss.kind, foes, b.left, t);
+  ctx.textAlign = 'center';
+  if (boss.kind === 'ambush' && t - boss.since < 1300) { ctx.fillStyle = '#ffe03a'; ctx.font = 'bold 54px monospace'; ctx.fillText('AMBUSH!', 480, 170); }
+  if (me.dead) { ctx.fillStyle = '#ea5648'; ctx.font = 'bold 44px monospace'; ctx.fillText('KNOCKED OUT', 480, 230); }
+}
 function bossFrame(t) {
   const list = boss.snaps, b = list.at(-1), prev = list.at(-2) || b, l = boss.l;
   const me = sample(list)[0], [pa, pb, k] = between(list);
@@ -901,6 +959,7 @@ function bossFrame(t) {
   for (const [, paint] of things.sort((a, c) => a[0] - c[0])) paint();
   for (const [x, y, a, kind] of b.ar) drawShot(ctx, x, y, a, kind);
   Q.drawRocks(ctx, b.rk, b.wv, t);
+  F.drawShocks(ctx, b.sw, t);
   ctx.restore();
   if (tr.st !== 'dead') Q.drawBossBar(ctx, tr, b.left);
   ctx.textAlign = 'center'; ctx.font = 'bold 18px monospace';
@@ -916,9 +975,10 @@ function frame() {
   prompt = null;
   if (state) repHud();
   const f = state && sample(snaps), t = performance.now();
-  if (boss) boss.kind === 'mountain' ? mountainFrame(t) : boss.kind === 'knight' ? knightFrame(t) : bossFrame(t);
+  const step = Math.min(0.05, (t - (lastFrame || t)) / 1000); lastFrame = t;
+  if (boss) boss.kind === 'mountain' ? mountainFrame(t) : boss.kind === 'knight' ? knightFrame(t) : boss.kind === 'troll' ? bossFrame(t) : packFrame(t);
   else if (inRoom()) {
-    if (door.shop.id !== 'cave') drawInterior(ctx, door.shop);
+    if (!['cave', 'deep', 'master'].includes(door.shop.id)) drawInterior(ctx, door.shop);
     const dt = Math.min(0.05, (t - (room.t || t)) / 1000); room.t = t;
     const dir = shop || training || ritual || bag || performance.now() - unlockAt < Q.UNLOCK.end * 1000 || (door.shop.id === 'cave' && climb) ? 0 : (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
     const [lo, hi] = door.shop.id !== 'cave' ? [door.shop.talk - 60, 900] : [40, 920];
@@ -931,6 +991,16 @@ function frame() {
     } else if (f) {
       const l = state.players[you];
       if (door.shop.id === 'cave') caveFrame(t, f[you], dir, dt);
+      else if (door.shop.id === 'master') G.drawLesson(ctx, t, l, mini);
+      else if (door.shop.id === 'deep') {
+        ctx.fillStyle = '#15111f'; ctx.fillRect(0, 0, WORLD.w, WORLD.h);
+        if (deep) {
+          if (!bag) D.walkDeep(deep, keys, step);
+          D.drawDeep(ctx, t, deep, f[you], l, you, mouse, MINE_TIME * 1000);
+          if (D.atExit(deep)) button(480, 90);
+        }
+        if (toast && t - toast.at < 3000) { ctx.fillStyle = '#272736'; ctx.fillRect(230, 46, 500, 30); ctx.fillStyle = '#8fde5d'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center'; ctx.fillText(toast.text, 480, 66); }
+      }
       else if (training) {
         const p = Math.min(1, (t - training.rep) / (REP_TIME * 1000));
         drawExercise(ctx, training.kind, p < 1 ? p : 0, l, f[you], 560, 478);
@@ -947,9 +1017,10 @@ function frame() {
     }
   } else {
     const city = !state || state.phase === 'lobby' || state.phase === 'city';
-    if (city && f) { const at = door ? door.shop.x : f[you].x, [lo, len] = inStreet(at) ? [STREET.x0, STREET.w] : [0, CITY.w]; cam = Math.max(lo, Math.min(lo + len - WORLD.w, at - WORLD.w / 2)); }
+    if (city && f) { const at = door ? door.shop.x : f[you].x, [lo, len] = BOUNDS[streetOf(at)]; cam = Math.max(lo, Math.min(lo + len - WORLD.w, at - WORLD.w / 2)); }
     else if (!city) cam = 0;
-    if (city && inStreet(cam)) Q.drawStreet(ctx, cam); else drawScene(ctx, city ? 'city' : 'arena', city ? cam : 0);
+    const zone = city ? streetOf(cam) : 'town';
+    if (zone === 'old') Q.drawStreet(ctx, cam); else if (zone === 'alley') Q.drawAlley(ctx, cam); else drawScene(ctx, city ? 'city' : 'arena', city ? cam : 0);
     if (f) {
       const snap = snaps.at(-1);
       ctx.save(); ctx.translate(city ? -cam : 0, 0);
@@ -961,6 +1032,7 @@ function frame() {
         if (questMine() && quest().stage === 'crystal') for (const c of quest().crystals) if (searched.has(c.x)) Q.drawCrystal(ctx, c, WORLD.ground, t);
         breathe(GOBLINS.x, 0, t, () => Q.drawGoblins(ctx, t, quest().owner === null || (questMine() && quest().stage === 'head')));
         breathe(OLD_GOD.x, 2, t, () => Q.drawOldGod(ctx, t, godQuest().owner === null, ['god', 'done'].includes(godQuest().stage)));
+        breathe(MASTER.x, 5, t, () => Q.drawMaster(ctx, t, maxedOut(state.players[you]) && !state.players[you].focus));
         K.drawShrine(ctx, t); breathe(KNIGHT.x, 4, t, () => K.drawStreetKnight(ctx, t, knightOpen()));
         const x = wildHorse();
         if (x !== null) { const v = horseSpeed(townTime(), you); ctx.save(); ctx.translate(x, WORLD.ground); horse(ctx, { an: x / 14, gait: Math.abs(v) < 20 ? 'stand' : Math.abs(v) > 80 ? 'run' : 'walk', dir: Math.sign(v) }); ctx.restore(); }
@@ -979,9 +1051,9 @@ function frame() {
         else fighter(city ? carrying(s, i) : s, state.players[i], i, i === you);
         ctx.globalAlpha = 1;
       }
-      if (!city) f.forEach(s => { if (s.beam !== undefined) M.drawBeam(ctx, s, s.beam, t); });
+      if (!city) { f.forEach(s => { if (s.beam !== undefined) M.drawBeam(ctx, s, s.beam, t); }); F.drawShocks(ctx, snap.sw, t); }
       const other = f[1 - you];
-      const at = other.inside && (SHOPS.find(s => s.id === other.inside)?.x ?? Object.values(JOBS).find(j => j.inside === other.inside)?.x);
+      const at = other.inside && (other.inside === 'master' ? MASTER.x : SHOPS.find(s => s.id === other.inside)?.x ?? Object.values(JOBS).find(j => j.inside === other.inside)?.x);
       if (at) { ctx.fillStyle = '#f4e3c1'; ctx.textAlign = 'center'; ctx.font = 'bold 13px monospace'; ctx.fillText(SHOPS.some(s => s.id === other.inside) ? 'Rival is inside' : 'Rival is working', at, 295); }
       for (const s of snap.sk || []) Q.drawSkeleton(ctx, s, t);
       const near = !door && nearShop();
@@ -995,12 +1067,16 @@ function frame() {
       else if (nearKnight()) button(KNIGHT.x - cam, 250);
       else if (nearShrine()) button(SHRINE.x - cam, 260);
       else if (city && nearSpot() !== null) button(nearSpot() - cam, 250);
-      else if (city && nearArch() !== null) button((nearArch() ? STREET.arch : STREET_EXIT) - cam, 190);
+      else if (nearMaster() && !dialog) button(MASTER.x - cam, 230);
+      else if (city && nearArch()) button(nearArch().x - cam, 190);
       if (!door && !near && nearHorse() !== null) button(nearHorse() - cam, 300);
       const job = city && working();
       if (job) {
-        if (job.id !== 'pigs') J.drawWorkRoom(ctx, t, job.id, f[you], state.players[you], you);
-        J.drawProgress(ctx, job.id, (t - jobStart) / 1000 / JOBS[job.id].time);
+        const work = state.players[you].job;
+        if (job.id === 'pigs') G.drawCooking(ctx, t, work, mini, mouse);
+        else if (job.id === 'toilet') { G.cleanUpdate(step, work, mini, mouse, keys, mouseMoved, send); G.drawToilet(ctx, t, work, mini); }
+        else { J.drawWorkRoom(ctx, t, f[you], state.players[you], you); J.drawProgress(ctx, job.id, (t - jobStart) / 1000 / JOBS[job.id].time); }
+        mouseMoved = false;
       }
       if (city && toast && t - toast.at < 3000) { ctx.fillStyle = '#272736'; ctx.fillRect(230, 60, 500, 30); ctx.fillStyle = '#8fde5d'; ctx.font = 'bold 15px monospace'; ctx.textAlign = 'center'; ctx.fillText(toast.text, 480, 80); }
       if (city && spin && t - spin.at < K.SPIN.show) K.drawSpin(ctx, spin.result, t - spin.at);
@@ -1012,7 +1088,7 @@ function frame() {
       } else if (!city && f[1 - you].offer !== undefined) { ctx.fillStyle = '#ff5a4a'; ctx.font = 'bold 20px monospace'; ctx.textAlign = 'center'; ctx.fillText('Your rival is bargaining with the devil...', 480, 130); }
       if (near) button(near.x - cam, near.panel ? 340 : 215);
       else if (door && city && isDown()) button(door.shop.x - cam, 215);
-      if (city && inStreet(other.x) === inStreet(cam) && (other.x - cam < 0 || other.x - cam > WORLD.w)) { ctx.fillStyle = '#4b5bab'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(other.x < cam ? '◀ RIVAL' : 'RIVAL ▶', other.x < cam ? 60 : 900, 40); }
+      if (city && streetOf(other.x) === streetOf(cam) && (other.x - cam < 0 || other.x - cam > WORLD.w)) { ctx.fillStyle = '#4b5bab'; ctx.font = 'bold 18px monospace'; ctx.textAlign = 'center'; ctx.fillText(other.x < cam ? '◀ RIVAL' : 'RIVAL ▶', other.x < cam ? 60 : 900, 40); }
     }
   }
   if (dialog) { prompt = null; Q.drawDialog(ctx, dialog); }

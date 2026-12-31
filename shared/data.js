@@ -74,14 +74,15 @@ export const SHOPS = [
   { id: 'upgrade', name: 'Upgrades', bx: 2450, x: 2450, scale: 3.1, sprite: 'upgrade_store', panel: true, talk: 0 }, // E opens it at the door
   { id: 'sell',  name: 'Sell Shop',  bx: 3320, x: 3325, scale: 3.6, sprite: 'sellshop',                  talk: 300 },
   { id: 'cave',  name: 'Cave',       bx: 4003, x: 4105, scale: 3.75, sprite: 'cave',                      talk: 0 },
+  { id: 'deep',  name: 'Infinity cave', bx: 9700, x: 9771, scale: 2.6, sprite: 'cave', talk: 0, alley: true },
 ];
 // Mining. "hits" = pickaxe swings needed to break the ore, "price" = what the Sell Shop pays.
 export const ORES = {
-  green:  { name: 'Green ore', price: 8,  hits: 3 },
-  yellow: { name: 'Gold ore',  price: 14, hits: 3 },
-  red:    { name: 'Red ore',   price: 22, hits: 4 },
-  pink:   { name: 'Pink ore',  price: 32, hits: 5 },
-  blue:   { name: 'Blue ore',  price: 30, hits: 5 },
+  green:  { name: 'Green ore', price: 5,  hits: 3 },
+  yellow: { name: 'Gold ore',  price: 9,  hits: 3 },
+  red:    { name: 'Red ore',   price: 14, hits: 4 },
+  pink:   { name: 'Pink ore',  price: 20, hits: 5 },
+  blue:   { name: 'Blue ore',  price: 22, hits: 5 },
 };
 export const noOres = () => Object.fromEntries(Object.keys(ORES).map(k => [k, 0]));
 export const MINE_TIME = 0.4; // seconds per swing
@@ -98,6 +99,10 @@ export const CAVE = { top: 300, gap: 250, open: 200, ladderX: i => (i === 2 ? 64
 // Free training. You click out every repetition; enough reps = a new level and a new body shape.
 export const REP_TIME = 0.6;        // seconds one repetition takes
 export const REPS = [8, 12];        // reps needed for level 1, then level 2
+// The old master lifts the limit: after his first lesson you can go on for ever.
+export const trainCap = l => l.focus ? Infinity : REPS.length;
+export const repsFor = lv => REPS[lv] ?? REPS.at(-1) + 4 * (lv - REPS.length + 1);
+export const maxedOut = l => Object.keys(TRAIN).every(k => l.train[k] >= REPS.length);
 export const TRAIN = {
   abs:   { name: 'Sit-ups',            gain: 'abs, +20 health' },
   chest: { name: 'Push-ups',           gain: 'chest, +1 strength in both arms' },
@@ -120,30 +125,32 @@ export const POTIONS = {
 // What each shop sells (training has its own list; the alchemist can also heal lost limbs).
 export const STOCK = {
   smith: { Weapons: ['sword', 'axe', 'axe_blue', 'axe_skull', 'hammer', 'spear', 'shield', 'bow', 'arrows'],
-           Armor: ['set_leather', 'set_gem', 'set_diamond', 'helm_knight', 'helm_horned'] }, // body armor is sold as whole sets
+           Armor: ['leather_chest', 'leather_shoulders', 'leather_greaves', 'leather_boots', 'gem_chest', 'gem_shoulders', 'gem_greaves', 'gem_boots',
+             'diamond_chest', 'diamond_shoulders', 'diamond_greaves', 'diamond_boots', 'helm_knight', 'helm_horned'] }, // every piece on its own
   alch:  { Potions: ['heal', 'rage', 'speed', 'mana'], Magic: ['staff1', 'staff2', 'staff3', 'helm_wizard'] },
 };
-// Armor is sold as a complete set: chest, both shoulders, both leg guards and both boots. Cheaper than the pieces.
-const set = (name, m, price, ore) => ({ name, price, ore, pieces: [['chest', `${m}_chest`], ['bracersL', `${m}_shoulders`], ['bracersR', `${m}_shoulders`], ['greaves', `${m}_greaves`], ['boots', `${m}_boots`]] });
-export const SETS = { set_leather: set('Leather set', 'leather', 140, 0), set_gem: set('Gem set', 'gem', 290, 0), set_diamond: set('Diamond set', 'diamond', 470, 5) };
-// What a set costs for this body: centaurs can't wear the leg pieces, so they don't pay for them.
-export function setOffer(l, id) {
-  const s = SETS[id], pieces = s.pieces.filter(([k]) => !(isCentaur(l) && (k === 'greaves' || k === 'boots')));
-  const full = list => list.reduce((n, [, a]) => n + ARMOR[a].price, 0);
-  return { ...s, pieces, price: Math.round(s.price * full(pieces) / full(s.pieces)) };
-}
+// What the shop charges. Shoulder guards come as a pair (like boots and leg guards, which cover both legs).
+export const offer = id => { const a = ARMOR[id], n = a.sided ? 2 : 1; return { price: a.price * n, ore: a.ore || 0, n }; };
 // ---- weapon upgrades (the upgrade shop). Each level: more damage and more durability. ----
 export const UPGRADE = { max: 3, damage: 0.15, durability: 0.2 };
 export const upBoost = lv => 1 + UPGRADE.damage * (lv || 0);
 export const maxDur = (type, lv) => Math.round(WEAPONS[type].durability * (1 + UPGRADE.durability * (lv || 0)));
 export const upgradePrice = (type, lv) => 30 + 30 * (lv || 0) + Math.round((type === 'bow' ? BOW.price : WEAPONS[type].price) / 5);
 export const lvName = (name, lv) => lv ? `${name} +${lv}` : name;
-// ---- town jobs: press E at the spot, wait, get paid. Repeat as often as you like. ----
+// ---- jobs in Tavern Lane. Dishes: wait. Pigs: cook their meal from the book. Toilet: scrub it by hand. ----
 export const JOBS = {
-  pigs:   { name: 'Feed the pigs', x: 135,  time: 10, pay: 15 },
-  dishes: { name: 'Wash dishes',   x: 840, time: 15, pay: 25, inside: 'tavern' },
-  toilet: { name: 'Clean toilets', x: 3650, time: 20, pay: 35, inside: 'toilet' },
+  dishes: { name: 'Wash dishes',   x: 8010, time: 15, pay: 25, inside: 'tavern' },
+  pigs:   { name: 'Feed the pigs', x: 8480, pay: 30 },
+  toilet: { name: 'Clean the toilet', x: 8880, pay: 35, inside: 'toilet' },
 };
+export const INGREDIENTS = { potato: 'Potato', carrot: 'Carrot', corn: 'Corn', apple: 'Apple', bread: 'Old bread', water: 'Water' };
+export const RECIPES = [ // drop the things in the pot in exactly this order
+  { name: 'Swine stew',      steps: ['water', 'potato', 'potato', 'carrot', 'corn'] },
+  { name: 'Orchard mash',    steps: ['apple', 'apple', 'bread', 'water', 'carrot'] },
+  { name: "Farmer's slop",   steps: ['bread', 'corn', 'corn', 'water', 'potato', 'apple'] },
+  { name: 'Golden porridge', steps: ['water', 'corn', 'bread', 'corn', 'apple', 'carrot'] },
+];
+export const SCRUB = { spots: 14, perSoap: 5 }; // dirty spots on the toilet; one bit of soap cleans this many
 export const GOD_CODE = 'kirolo';
 export const RULES = { prep: 180, winsNeeded: 3, maxFights: 5, startMoney: 160, income: 120, winBonus: 60, baseHp: 200, suddenDeath: 90 };
 
@@ -166,7 +173,7 @@ export function weightOf(l) {
   for (const [k, per] of Object.entries(WEIGHT.muscle)) {
     const part = k === 'armL' || k === 'armR' ? k : k === 'legs' ? null : 'torso';
     const flesh = part ? l.body[part] === 'flesh' : l.body.legL === 'flesh' || l.body.legR === 'flesh';
-    if (flesh) kg += per * (l.train[k] || 0);
+    if (flesh) kg += per * Math.min(REPS.length, l.train[k] || 0); // the master's muscle weighs nothing more
   }
   for (const p of ['armL', 'armR', 'legL', 'legR']) {
     const kind = p.slice(0, 3);
@@ -253,3 +260,35 @@ export const SHRINE = { x: 5630, price: 30, more: 60, less: 10, odds: { heart: 1
 export const DEVIL = { window: 5, loss: 0.1 };
 export const cursed = l => (1 - DEVIL.loss) ** (l.cursed || 0);
 export const RAGE = { bonus: 1.3, time: 5 }; // whoever the golden spear hits
+
+// ---- the old master: muscle is not power ----
+export const MASTER = { x: 9260, levels: 5, breaths: 5, mana: 6 };   // breaths per lesson, staff charges each lesson gives
+export const castTime = l => 0.7 * (1 - 0.12 * (l.focus || 0));       // staff: shorter pause between orbs
+export const REGEN = { every: l => 7 - (l.focus || 0), cap: 30 };     // in a fight your mana comes back by itself
+export const SHOCK = { level: 4, cooldown: 1.4, damage: 12, range: 380, speed: 620, power: 0.6 }; // arm training level that sends waves
+export const shockReady = (l, side) => l.focus > 0 && l.body[side] && l.train[side] >= SHOCK.level;
+// ---- the second new street: tavern, pigs, toilet, the old master and the Infinity cave ----
+export const ALLEY = { arch: 120, x0: 7600, w: 2300 };
+export const ALLEY_EXIT = ALLEY.x0 + 100;
+export const WORLD_END = ALLEY.x0 + ALLEY.w;
+export const streetOf = x => x >= ALLEY.x0 ? 'alley' : x >= STREET.x0 ? 'old' : 'town';
+export const BOUNDS = { town: [0, CITY.w], old: [STREET.x0, STREET.w], alley: [ALLEY.x0, ALLEY.w] };
+// ---- monsters that jump out while you mine. Lose and you drop half your ores. ----
+export const AMBUSH = { cave: 0.09, deep: 0.1, perDepth: 0.004, max: 0.25 };
+// ---- the pig mafia and the things that jump out of the dark. reach and speed are in screen pixels. ----
+export const FOE = {
+  pig:      { name: 'Pig',          hp: 30,  hw: 26, h: 40,  speed: 120, attack: 'jump',   dmg: 9,  reach: 170, tell: 0.45, rest: 1.2 },
+  mafia:    { name: 'Mafia boss',   hp: 220, hw: 46, h: 92,  speed: 70,  attack: 'shoot',  dmg: 8,  tell: 0.8, shoot: 3.4, every: 0.34, sleep: 2.4 },
+  goblin:   { name: 'Goblin',       hp: 35,  hw: 20, h: 90,  speed: 135, attack: 'melee',  dmg: 9,  reach: 60,  tell: 0.45, rest: 0.9 },
+  orc:      { name: 'Orc',          hp: 85,  hw: 30, h: 112, speed: 70,  attack: 'melee',  dmg: 20, reach: 100, tell: 0.8, rest: 1.2 },
+  troll:    { name: 'Cave troll',   hp: 170, hw: 55, h: 165, speed: 55,  attack: 'melee',  dmg: 30, reach: 135, tell: 1.0, rest: 1.5 },
+  gobrider: { name: 'Goblin rider', hp: 60,  hw: 42, h: 100, speed: 90,  attack: 'charge', dmg: 15, reach: 340, tell: 0.6, rest: 1.3 },
+  orcrider: { name: 'Orc rider',    hp: 115, hw: 46, h: 122, speed: 75,  attack: 'charge', dmg: 22, reach: 340, tell: 0.75, rest: 1.5 },
+};
+export const PACKS = { // who jumps out, by how deep you are
+  mafia: [['mafia', 'pig', 'pig', 'pig']],
+  0: [['goblin', 'goblin'], ['gobrider'], ['orc']],
+  1: [['orc', 'goblin'], ['gobrider', 'goblin'], ['troll'], ['orc', 'orc']],
+  2: [['troll', 'goblin'], ['orcrider', 'goblin'], ['orc', 'orc', 'goblin'], ['orcrider', 'orc']],
+};
+export const MAFIA_PRIZE = 15;

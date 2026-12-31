@@ -8,6 +8,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export const WAVE = 420;
 
 export class MountainFight extends BossFight {
+  shockHit() { return false; } // waves break on armour and stone
   // atGod = you beat the golems before and lost against the god: start there
   constructor(loadout, atGod = false) {
     super(loadout);

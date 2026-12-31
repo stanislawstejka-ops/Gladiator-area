@@ -1,4 +1,4 @@
-import { WORLD, CITY, SHOPS, ARMOR, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf, SETS } from '/shared/data.js';
+import { WORLD, CITY, SHOPS, ARMOR, BODY, WEAPONS, ORES, CAVE_LEVELS, CAVE, LANE, POTIONS, isCentaur, kindOf } from '/shared/data.js';
 
 import { loadSprites, url } from './sprites.js';
 import { drawTown, townsfolk } from './town.js';
@@ -197,7 +197,7 @@ export function drawFighter(ctx, s, l, idx, me) {
   }
   if (!centaur && !s.upper) for (const [part, off, dir] of [['legL', -7, 1], ['legR', 7, -1]]) {
     if (!(s.parts[part] > 0)) continue;
-    const kind = l.body[part] || 'flesh', row = kind === 'flesh' ? l.train.legs : LEG_ROW[kind];
+    const kind = l.body[part] || 'flesh', row = kind === 'flesh' ? Math.min(2, l.train.legs) : LEG_ROW[kind];
     const name = `leg${row}_${an.frame}`, leg = tinted(name, BODY.leg[kind].tint);
     const w = leg.width / leg.u * P, h = leg.height / leg.u * P;
     ctx.save(); ctx.translate(off, hipY); const kicking = s.kick > 0 && Math.sign(off) === s.f;
@@ -228,13 +228,13 @@ export function drawFighter(ctx, s, l, idx, me) {
   ctx.drawImage(t, -18, -46, 36, 40);
   if (l.body.torso === 'flesh') { // your abs and chest shapes, from training
     if (l.train.abs === 1) ctx.drawImage(img.abs1, -11, -26, 22, 14);
-    if (l.train.abs === 2) ctx.drawImage(img.torso_abs, -14, -28, 28, 18);
+    if (l.train.abs >= 2) ctx.drawImage(img.torso_abs, -14, -28, 28, 18);
     if (l.train.chest === 1) ctx.drawImage(img.chest1, -17, -45, 34, 20);
-    if (l.train.chest === 2) ctx.drawImage(img.torso_muscle, -21, -47, 42, 25);
+    if (l.train.chest >= 2) ctx.drawImage(img.torso_muscle, -21, -47, 42, 25);
   }
   const chest = worn('chest');
   if (chest) { // armor grows with a big chest so no muscle pokes out
-    const c = img[chest === 'leather_chest' ? 'leather_vest' : chest], big = l.body.torso === 'muscle' || (l.body.torso === 'flesh' && l.train.chest === 2);
+    const c = img[chest === 'leather_chest' ? 'leather_vest' : chest], big = l.body.torso === 'muscle' || (l.body.torso === 'flesh' && l.train.chest >= 2);
     const w = chest === 'leather_chest' ? (big ? 42 : 36) : big ? 44 : 38, h = chest === 'leather_chest' ? 36 : w * c.height / c.width;
     if (FITTED[set('chest')]) { // back plate, so no skin peeks out beside the waist of the armor
       const back = tinted('torso', BACK[set('chest')], 1), cut = back.height * 0.32;
@@ -276,7 +276,7 @@ export function drawFighter(ctx, s, l, idx, me) {
     if (pad) { // armor on the arm: it turns with the arm, the way it sits on your sheets
       ctx.save(); ctx.rotate(-angle); ctx.rotate(angle - Math.PI / 2); // never mirrored: left stays left
       const name = FITTED[pad] ? `${pad}_shoulder${side.slice(-1)}` : 'leather_sleeve' + side.slice(-1), p = img[name];
-      const big = l.body.torso === 'muscle' || l.train[side] === 2 || (l.body.torso === 'flesh' && l.train.chest === 2);
+      const big = l.body.torso === 'muscle' || l.train[side] >= 2 || (l.body.torso === 'flesh' && l.train.chest >= 2);
       const pw = big ? 23 : 19, ph = Math.min(30, pw * p.height / p.width), out = side === 'armL' ? -2 : 2; // flares outwards
       ctx.drawImage(p, out - pw / 2, -9, pw, ph);
       ctx.restore();
@@ -373,6 +373,7 @@ export function drawScene(ctx, phase, cam = 0) {
   drawTown(ctx, cam);
   ctx.imageSmoothingEnabled = true;
   for (const s of SHOPS) {
+    if (s.alley) continue; // drawn with Tavern Lane
     const im = img[s.sprite], w = im.width / im.u * s.scale, h = im.height / im.u * s.scale, x = s.bx - cam;
     if (x + w / 2 < 0 || x - w / 2 > WORLD.w) continue;
     ctx.drawImage(im, x - w / 2, WORLD.ground + 2 - baseRow(im) * s.scale, w, h);
@@ -390,7 +391,6 @@ export function spriteUrl(name) {
 }
 // a little picture of anything you can wear or hold, for the equipment squares
 const icons = new Map();
-const GEAR_SPOTS = { chest: [18, 2, 28, 30], bracersL: [0, 2, 17, 26], bracersR: [47, 2, 17, 26], greaves: [14, 30, 36, 22], boots: [14, 50, 36, 13] };
 export function itemIcon(type, side = 'L') {
   const key = type + side;
   if (!icons.has(key)) {
@@ -398,8 +398,7 @@ export function itemIcon(type, side = 'L') {
     const put = (name, bx, by, bw, bh) => { const s = img[name]; if (!s) return; const k = Math.min(bw / s.width, bh / s.height), w = s.width * k, h = s.height * k; x.drawImage(s, bx + (bw - w) / 2, by + (bh - h) / 2, w, h); };
     const a = ARMOR[type];
     const pair = (name, bx, by, bw, bh) => { put(name, bx, by, bw / 2, bh); put(name.replace(/L$/, 'R'), bx + bw / 2, by, bw / 2, bh); }; // left and right
-    if (SETS[type]) for (const [slot, piece] of SETS[type].pieces) { const icon = ARMOR[piece].icon, box = GEAR_SPOTS[slot]; if (slot === 'greaves' || slot === 'boots') pair(icon, ...box); else put(slot === 'bracersR' ? icon.replace(/L$/, 'R') : icon, ...box); }
-    else if (a?.slot === 'greaves' || a?.slot === 'boots') pair(a.icon, 4, 4, 56, 56);
+    if (a?.slot === 'greaves' || a?.slot === 'boots' || a?.sided) pair(a.icon, 4, 4, 56, 56);
     else {
       const name = a ? (a.sided ? a.icon.replace(/L$/, side) : a.icon) : type === 'bow' ? 'bow0' : type === 'god_head' || type === 'godHead' ? 'god_head' : /axe|staff|goblin|ak47|^ore_|^pot_|^arrow$/.test(type) ? type : null;
       if (name) put(name, 4, 4, 56, 56);

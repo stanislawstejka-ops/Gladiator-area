@@ -1,6 +1,6 @@
 // Server-authoritative physics and damage. Clients only send keys and an aim point.
 import { World, Vec2, Box, Edge, RevoluteJoint } from 'planck';
-import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf, armStrength, lifting, liftSpeed, dragged, cursed, DEVIL, RAGE, maxHealth, partMax, upBoost } from '../shared/data.js';
+import { WORLD, CITY, BOW, WEAPONS, ARMOR, BODY, PARTS, RULES, KICK, GETUP, LANE, HORSE, ROT, DASH, SKELETON, STREET, BEAM, isCentaur, rootArm, weightOf, speedFactor, kindOf, armStrength, lifting, liftSpeed, dragged, cursed, DEVIL, RAGE, maxHealth, partMax, upBoost, ALLEY, WORLD_END, SHOCK, shockReady, castTime, REGEN } from '../shared/data.js';
 
 const S = WORLD.scale, DT = 1 / 60;
 const GROUND = 1, HULL = 2, BODYPART = 4, LIMB = 8;
@@ -11,13 +11,13 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 export class Fight {
   // loadouts: [player, player] with persistent body/armor/weapons
   constructor(loadouts, { combat }) {
-    this.combat = combat; this.time = 0; this.minions = []; this.roots = []; this.events = []; this.hits = []; this.arrows = []; this.debris = [];
+    this.combat = combat; this.time = 0; this.minions = []; this.roots = []; this.events = []; this.hits = []; this.arrows = []; this.debris = []; this.shocks = [];
     this.world = new World({ gravity: Vec2(0, 20) });
     const g = this.world.createBody();
-    const gy = WORLD.ground / S, W = (combat ? WORLD.w : STREET.x0 + STREET.w) / S;
+    const gy = WORLD.ground / S, W = (combat ? WORLD.w : WORLD_END) / S;
     for (const [a, b] of [[Vec2(0, gy), Vec2(W, gy)], [Vec2(0.3, -5), Vec2(0.3, gy)], [Vec2(W - 0.3, -5), Vec2(W - 0.3, gy)]])
       g.createFixture({ shape: Edge(a, b), filterCategoryBits: GROUND, friction: 0 });
-    if (!combat) for (const x of [CITY.w, STREET.x0]) g.createFixture({ shape: Edge(Vec2(x / S, -5), Vec2(x / S, gy)), filterCategoryBits: GROUND, friction: 0 }); // the two streets are only joined by the archway
+    if (!combat) for (const x of [CITY.w, STREET.x0, STREET.x0 + STREET.w, ALLEY.x0]) g.createFixture({ shape: Edge(Vec2(x / S, -5), Vec2(x / S, gy)), filterCategoryBits: GROUND, friction: 0 }); // the streets are only joined by the archways
     this.f = loadouts.map((l, i) => this.makeFighter(l, i));
     this.world.on('begin-contact', c => this.contact(c));
     this.world.on('pre-solve', c => { // fighters on different depth lines walk past each other
@@ -218,7 +218,7 @@ export class Fight {
     const f = this.f[i];
     f.fire = !!msg.fire;
     if (msg.keys) for (const k of ['a', 'd', 's', 'w', 'c', 'up', 'run']) f.keys[k] = !!msg.keys[k];
-    if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) f.aim = { x: clamp(msg.x, -500, STREET.x0 + STREET.w + 500), y: clamp(msg.y, -500, 1000) };
+    if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) f.aim = { x: clamp(msg.x, -500, WORLD_END + 500), y: clamp(msg.y, -500, 1000) };
   }
   swap(i) { const f = this.f[i]; if (f.bow) return; const o = f.active === 'armL' ? 'armR' : 'armL'; if (f.arms[o]) f.active = o; }
   drink(i) {
@@ -513,6 +513,8 @@ export class Fight {
       this.arrows.push({ f, z: f.z, bullet: auto.damage * upBoost(f.l.weapons[f.active]?.lv), x: from.x + Math.cos(a) * 1.2, y: from.y + Math.sin(a) * 1.2, vx: Math.cos(a) * 30, vy: Math.sin(a) * 30, life: 1.2 });
       this.events.push({ s: 'gun', x: from.x * S, y: from.y * S + f.z });
     }
+    // the old master's lesson: mana flows back during a fight
+    if (this.combat && f.l.focus && !f.dead && (f.regen = (f.regen || 0) + DT) >= REGEN.every(f.l)) { f.regen = 0; if (f.l.mana < REGEN.cap) f.l.mana++; }
     // staff: click to throw a frost orb
     f.cast = Math.max(0, f.cast - DT);
     const hand = f.arms[f.active], magic = hand && WEAPONS[hand.w].magic;
@@ -523,7 +525,7 @@ export class Fight {
       this.events.push({ s: 'shoot', x: from.x * S, y: from.y * S + f.z });
     }
     if (magic && f.fire && !f.bow && !f.dead && !f.down && f.cast === 0 && this.combat && f.l.mana > 0) {
-      f.l.mana--; f.cast = 0.7;
+      f.l.mana--; f.cast = castTime(f.l);
       const from = f.root.getWorldPoint(this.shoulder(f.active)), a = Math.atan2(aimY - from.y, f.aim.x / S - from.x);
       const boost = f.l.armor.helmet?.dur > 0 ? ARMOR[f.l.armor.helmet.type].magicBoost || 1 : 1;
       this.arrows.push({ f, z: f.z, magic: magic * boost * upBoost(f.l.weapons[f.active]?.lv), charge: 0.5, x: from.x + Math.cos(a) * 1.2, y: from.y + Math.sin(a) * 1.2, vx: Math.cos(a) * 12, vy: Math.sin(a) * 12, life: 2 });
@@ -631,9 +633,35 @@ export class Fight {
     }
     this.beams();
     this.moveMinions();
+    this.shockwaves();
     this.flyArrows();
     this.offers();
   }
+  // ---- a fist trained past all limits sends a shock wave along the ground ----
+  shockwaves() {
+    if (!this.combat) return;
+    for (const f of this.f) for (const s of this.swings(f)) {
+      if (f.arms[s.side].w !== 'fist' || s.power < SHOCK.power || !shockReady(f.l, s.side) || this.time - (f.shockAt ?? -9) < SHOCK.cooldown) continue;
+      f.shockAt = this.time;
+      const x = f.root.getPosition().x * S + f.facing * 40;
+      this.shocks.push({ f, x, z: f.z, dir: f.facing, gone: 0, seen: new Set() });
+      this.events.push({ s: 'quake', x, y: WORLD.ground + f.z });
+    }
+    this.shocks = this.shocks.filter(s => {
+      const from = s.x; s.x += s.dir * SHOCK.speed * DT; s.gone += SHOCK.speed * DT;
+      return !this.shockHit(s, from) && s.gone < SHOCK.range;
+    });
+  }
+  shockHit(s, from) {
+    const def = this.f[1 - s.f.i];
+    if (!def || def.dead || this.apart(def, s.z) || def.root.getPosition().y + def.h < WORLD.ground / S - 0.7) return false; // jump over it
+    const x = def.root.getPosition().x * S;
+    if (x < Math.min(from, s.x) - 20 || x > Math.max(from, s.x) + 20) return false;
+    this.hurt(def, 'torso', SHOCK.damage, 0.8, x, (def.root.getPosition().y - 0.3) * S, 'flesh');
+    this.push(s.f, def, { base: 6 });
+    return true;
+  }
+  shockList() { return this.shocks.length ? this.shocks.map(s => [Math.round(s.x), Math.round(s.z), s.dir]) : undefined; }
   minionList() { return this.minions.length ? this.minions.map(m => [Math.round(m.x * S), Math.round(m.z), m.face, Math.round(m.swing * 100) / 100, m.hp, m.owner, m.walking ? 1 : 0]) : undefined; }
 
   // ---- the heart of the devil: a few seconds to accept after you die ----
@@ -685,7 +713,7 @@ export class Fight {
     const r = n => Math.round(n * 100) / 100;
     return this.f.map(f => ({
       x: r(f.root.getPosition().x * S), z: Math.round(f.z), y: r(f.root.getPosition().y * S), h: f.h * S, f: f.facing, act: f.active,
-      g: f.grounded, inside: f.inside || null, job: f.job || undefined, cast: f.cast > 0.45, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
+      g: f.grounded, inside: f.inside || null, job: f.job || undefined, cast: f.cast > castTime(f.l) - 0.25, vy: r(f.root.getLinearVelocity().y), bow: f.bow, aim: r(f.aimAngle || 0), draw: r(f.draw / BOW.drawTime), an: r(f.anim), vx: r(f.root.getLinearVelocity().x), hp: Math.ceil(f.hp), max: f.maxHp, dead: f.dead, parts: f.parts,
       down: f.down ? f.down.dir : 0, beam: f.beam != null ? r(f.beam) : undefined, offer: f.offer > 0 ? r(f.offer) : undefined, fury: this.fury(f) > 1 || undefined, devil: f.l.devil || undefined, dash: this.dashing(f) ? f.dashDir : 0, summon: !f.summoned && Object.values(f.arms).some(a => a.w === 'goblin_blade'), rooted: r(f.rooted), run: !!f.keys.run, up: f.down ? r(f.down.up) : 0,
       kick: f.kickAt !== null && this.time - f.kickAt < KICK.time ? r((this.time - f.kickAt) / KICK.time) : 0,
       arms: Object.fromEntries(Object.entries(f.arms).map(([s, a]) => [s, [r(a.body.getAngle()), a.w]])),

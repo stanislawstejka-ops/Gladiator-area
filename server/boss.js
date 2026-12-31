@@ -71,6 +71,11 @@ export class BossFight extends Fight {
     });
   }
 
+  shockHit(s) {
+    if (!this.level(s.z) || Math.abs(s.x - this.troll.x) > HALF || this.troll.y > 20) return false;
+    this.hurtTroll(12, s.x, G - 40); return true;
+  }
+
   // ---- the troll ----
   think() {
     const t = this.troll, me = this.px();
@@ -171,7 +176,7 @@ export class BossFight extends Fight {
   state() {
     const t = this.troll, r = Math.round, gear = JSON.stringify(this.me.l), changed = gear !== this.sent;
     this.sent = gear;
-    return { l: changed ? this.me.l : undefined, f: this.snapshot(), sk: this.minionList(),
+    return { l: changed ? this.me.l : undefined, f: this.snapshot(), sk: this.minionList(), sw: this.shockList(),
       tr: { x: r(t.x), y: r(t.y), z: r(t.z), toz: r(t.toz || 0), face: t.face, hp: t.hp, st: t.st, t: r(t.t * 100) / 100, atk: t.atk, from: r(t.from || 0), to: r(t.to || 0), head: this.took ? null : r(this.headX()) },
       rk: this.rocks.map(k => [r(k.x), r(k.y + k.z), r(k.size)]), wv: this.waves.map(w => [r(w.x), w.dir]), took: this.took, left: r(TROLL.timeLimit - this.time),
       ar: this.arrows.map(a => [r(a.x * S), r(a.y * S + a.z), Math.atan2(a.vy, a.vx), a.magic ? 1 : a.leaf ? 2 : a.bullet ? 3 : 0]), rt: this.roots.map(o => [r(o.x), r(o.z), o.dir]) };

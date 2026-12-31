@@ -9,6 +9,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pick = list => list[Math.floor(Math.random() * list.length)];
 
 export class KnightFight extends BossFight {
+  shockHit() { return false; } // waves break on armour and stone
   constructor(loadout) {
     super(loadout);
     // "troll" is the big one, whoever it is: rider and horse first, later the standing horse
